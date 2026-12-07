@@ -1,0 +1,405 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 38px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 42px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-sans: "Manrope", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* The orchestra's default stage is Emerald Dark: a deep green-black room
+   lit by glowing emerald washes, floating gradient orbs and an animated
+   energy beam. Panels sit extruded in perspective on a blueprint grid;
+   the color is luminous — rich emerald signal light and soft mint glows
+   — while text stays pale green-white on deep emerald so everything
+   remains readable. This :root palette IS the site default for everyone
+   (it matches the "Emerald Dark" theme in Settings / THEMES.green in
+   App.tsx); the Settings themes re-point these tokens live. At 4K widths
+   the stage widens and scales up so the scene fills the screen crisply. */
+:root {
+  color-scheme: dark;
+  --bg: #02140c;
+  --surface: #06231a;
+  --surface-2: #0a2f22;
+  --surface-3: #114233;
+  --text: #ecfdf3;
+  --dim: #a7dcc0;
+  --border: #1c6b4a;
+  --accent: #2fe07a;
+  --accent-2: #7dffc4;
+  --accent-ink: #02150a;
+  --data: #6fe3a5;
+  --pass: #4be38e;
+  --fail: #ff8a94;
+  --code-bg: color-mix(in srgb, var(--bg) 65%, #000000);
+  --code-text: var(--text);
+  --radius: 14px;
+  --shadow-panel:
+    0 1px 0 rgb(from var(--accent-2) r g b / 0.14) inset,
+    0 2px 3px rgba(1, 4, 16, 0.55),
+    0 14px 34px rgba(1, 4, 16, 0.4),
+    0 30px 70px rgb(from var(--accent) r g b / 0.18);
+  --shadow-pop:
+    0 1px 0 rgb(from var(--accent-2) r g b / 0.18) inset,
+    0 4px 8px rgba(1, 4, 16, 0.6),
+    0 24px 54px rgba(1, 4, 16, 0.5),
+    0 50px 110px rgb(from var(--accent) r g b / 0.3);
+  --shadow-node:
+    0 2px 3px rgba(1, 4, 16, 0.6),
+    0 10px 22px rgba(1, 4, 16, 0.5),
+    0 18px 44px rgb(from var(--accent-2) r g b / 0.35);
+  --shadow-btn:
+    0 1px 0 rgba(255, 255, 255, 0.35) inset,
+    0 -3px 0 rgb(from var(--bg) r g b / 0.45) inset,
+    0 6px 14px rgba(1, 4, 16, 0.5),
+    0 14px 38px rgb(from var(--accent) r g b / 0.55);
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+  /* Page washes and glow-orb colors. The Settings themes re-point these
+     (with every other token above) so a theme changes the whole app. */
+  --wash-1: rgba(47, 224, 122, 0.35);
+  --wash-2: rgba(125, 255, 196, 0.15);
+  --wash-3: rgba(0, 140, 80, 0.22);
+  --wash-4: rgba(0, 110, 60, 0.26);
+  --glow-1a: rgba(125, 255, 196, 0.8);
+  --glow-1b: rgba(47, 224, 122, 0.25);
+  --glow-2a: rgba(30, 200, 110, 0.9);
+  --glow-2b: rgba(0, 120, 70, 0.3);
+  --glow-3a: rgba(90, 240, 160, 0.55);
+  --glow-3b: rgba(47, 224, 122, 0.2);
+}
+
+body {
+  font-family: var(--font-sans);
+  background:
+    radial-gradient(1100px 560px at 50% -220px, var(--wash-1), transparent 65%),
+    radial-gradient(820px 560px at 108% 18%, var(--wash-2), transparent 60%),
+    radial-gradient(900px 700px at -12% 62%, var(--wash-3), transparent 62%),
+    radial-gradient(700px 500px at 78% 108%, var(--wash-4), transparent 65%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+/* Glowing abstract orbs: soft, blurred gradient blobs that light a panel
+   from behind. Pure decoration — pointer-events off, aria-hidden in use. */
+.glow-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(46px);
+  pointer-events: none;
+}
+.glow-cyan {
+  background: radial-gradient(circle at 35% 35%, var(--glow-1a), var(--glow-1b) 62%, transparent 75%);
+}
+.glow-royal {
+  background: radial-gradient(circle at 40% 40%, var(--glow-2a), var(--glow-2b) 60%, transparent 75%);
+}
+.glow-violet {
+  background: radial-gradient(circle at 40% 40%, var(--glow-3a), var(--glow-3b) 60%, transparent 75%);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.font-telemetry {
+  font-family: var(--font-mono);
+}
+
+/* Emerald focus glow on text entry, matching the signal color. */
+textarea:focus, input[type="text"]:focus, input[type="email"]:focus,
+input[type="tel"]:focus, input[type="password"]:focus {
+  box-shadow: 0 0 0 3px rgb(from var(--accent-2) r g b / 0.4), 0 10px 26px rgba(1, 4, 16, 0.4);
+}
+button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+/* Slim, quiet scrollbars inside panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 8px;
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D stage system                                                     */
+/* ------------------------------------------------------------------ */
+
+.stage {
+  perspective: 1500px;
+  perspective-origin: 50% 0%;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+/* Extruded panel: a face floating above a darker slab, with a hairline
+   light edge on top. Tilts a few degrees toward the viewer on hover
+   (fine pointers only, so touch layouts stay put). */
+.card-3d {
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.55s ease;
+  will-change: transform;
+}
+.tilt-a { transform: rotateX(1.6deg) rotateY(-2.4deg); }
+.tilt-b { transform: rotateX(1.6deg); }
+.tilt-c { transform: rotateX(1.6deg) rotateY(2.4deg); }
+@media (hover: hover) and (pointer: fine) {
+  .card-3d:hover {
+    transform: rotateX(0deg) rotateY(0deg) translateY(-6px) translateZ(14px);
+  }
+  .lift-3d {
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease, border-color 0.3s ease;
+  }
+  .lift-3d:hover {
+    transform: translateY(-5px) translateZ(10px);
+    box-shadow: var(--shadow-pop);
+  }
+}
+
+/* A child floated toward the viewer inside a preserve-3d parent. */
+.pop-z { transform: translateZ(26px); }
+.pop-z-sm { transform: translateZ(14px); }
+
+/* Primary action button with a real extruded edge: bright top lip,
+   dark bottom lip, deep drop shadow; presses down when tapped. */
+.btn-3d {
+  box-shadow: var(--shadow-btn);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.2s ease;
+}
+.btn-3d:hover { opacity: 0.96; }
+.btn-3d:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.18) inset,
+    0 -1px 0 rgb(from var(--bg) r g b / 0.4) inset,
+    0 3px 8px rgba(2, 4, 12, 0.5),
+    0 8px 20px rgb(from var(--accent) r g b / 0.22);
+}
+
+/* Blueprint grid floor, drawn with hairlines in two scales. */
+.bg-blueprint {
+  background-image:
+    linear-gradient(rgb(from var(--accent-2) r g b / 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(from var(--accent-2) r g b / 0.09) 1px, transparent 1px),
+    linear-gradient(rgb(from var(--accent-2) r g b / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(from var(--accent-2) r g b / 0.045) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+/* Headline with stacked offset shadows — printed in depth. */
+.text-depth {
+  text-shadow:
+    0 2px 0 rgb(from var(--accent) r g b / 0.45),
+    0 5px 0 rgb(from var(--accent) r g b / 0.35),
+    0 0 34px rgb(from var(--accent-2) r g b / 0.35),
+    0 12px 28px rgba(1, 4, 16, 0.65);
+}
+
+/* HUD corner brackets on framed panels. */
+.hud-frame { position: relative; }
+.hud-frame::before,
+.hud-frame::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+.hud-frame::before {
+  top: -1px; left: -1px;
+  border-top: 2px solid var(--accent-2);
+  border-left: 2px solid var(--accent-2);
+  border-top-left-radius: 10px;
+}
+.hud-frame::after {
+  bottom: -1px; right: -1px;
+  border-bottom: 2px solid var(--accent-2);
+  border-right: 2px solid var(--accent-2);
+  border-bottom-right-radius: 10px;
+}
+
+/* Animated energy beam used between pipeline nodes. */
+@keyframes beam-flow {
+  from { background-position: 0 0; }
+  to { background-position: 28px 0; }
+}
+.beam {
+  background-image: linear-gradient(90deg, var(--accent-2) 0 8px, rgb(from var(--accent-2) r g b / 0.16) 8px 14px);
+  background-size: 28px 100%;
+  animation: beam-flow 0.9s linear infinite;
+  box-shadow: 0 0 14px rgb(from var(--accent-2) r g b / 0.7);
+}
+
+/* Slow orbital rotation for the decorative rings. */
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.spin-slow { animation: spin-slow 26s linear infinite; }
+.spin-slower { animation: spin-slow 44s linear infinite reverse; }
+
+/* Gentle levitation for floating chips and nodes. */
+@keyframes float-y {
+  0%, 100% { transform: translateY(0) translateZ(30px); }
+  50% { transform: translateY(-7px) translateZ(30px); }
+}
+.float-y { animation: float-y 5s ease-in-out infinite; }
+.float-y-2 { animation: float-y 6.5s ease-in-out 0.8s infinite; }
+.float-y-3 { animation: float-y 7.5s ease-in-out 1.6s infinite; }
+
+/* ------------------------------------------------------------------ */
+/* Minimal abstract 3D backdrop — site-wide                            */
+/* Simple vector shapes only (one ring, one diamond, one cube outline, */
+/* a few dots and two thin lines), drawn as inline SVG in App.tsx so   */
+/* they stay perfectly crisp at every size, including 4K — a stretched */
+/* photo is what went blurry before. Very low opacity, fixed behind    */
+/* everything, never competing with content.                           */
+/* ------------------------------------------------------------------ */
+.site-3d-bg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.site-3d-bg svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+@keyframes drift-3d {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(0, -12px, 0) rotate(1.2deg); }
+}
+.drift-3d { animation: drift-3d 11s ease-in-out infinite; transform-origin: 80% 18%; }
+.drift-3d-b { animation: drift-3d 14s ease-in-out 1.4s infinite reverse; transform-origin: 12% 82%; }
+
+/* Landing hero 3D: the minimal artwork sits in a tilted frame at well
+   under its native 1920px width, so it is downscaled — never upscaled —
+   and stays sharp even on a 4K screen. The report card floats in front
+   of it in real perspective. */
+.hero-frame-3d {
+  transform: rotateX(4deg) rotateY(-9deg) translateZ(18px);
+  transform-style: preserve-3d;
+}
+.hero-report-3d {
+  transform: rotateX(5deg) rotateY(10deg) translateZ(46px);
+  transform-style: preserve-3d;
+}
+.hero-img-crisp {
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translateZ(0);
+}
+
+/* Scan sweep across the hero artwork. */
+@keyframes scan-x {
+  0% { transform: translateX(-30%) skewX(-12deg); opacity: 0; }
+  18% { opacity: 0.5; }
+  82% { opacity: 0.5; }
+  100% { transform: translateX(340%) skewX(-12deg); opacity: 0; }
+}
+.scan-beam {
+  animation: scan-x 7s ease-in-out infinite;
+}
+
+@keyframes pulse-node {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.node-running {
+  animation: pulse-node 1.1s ease-in-out infinite;
+}
+
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: var(--shadow-node), 0 0 0 0 rgb(from var(--accent-2) r g b / 0.35); }
+  50% { box-shadow: var(--shadow-node), 0 0 0 9px rgb(from var(--accent-2) r g b / 0); }
+}
+.node-live { animation: glow-pulse 1.8s ease-in-out infinite; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px) translateZ(0); }
+  to { opacity: 1; transform: translateY(0) translateZ(0); }
+}
+.rise-in {
+  animation: rise-in 0.5s ease-out both;
+}
+
+/* 4K / ultra-wide stage: widen the room and scale type and spacing so
+   the scene stays dense and crisp instead of stretching thin. */
+@media (min-width: 2560px) {
+  html { font-size: 19px; }
+  :root {
+    --text-sm: 15px;
+    --text-base: 18px;
+    --text-lg: 20px;
+    --text-xl: 23px;
+    --text-2xl: 28px;
+    --text-3xl: 36px;
+    --text-4xl: 44px;
+  }
+}
+@media (min-width: 3400px) {
+  html { font-size: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-running, .rise-in, .beam, .spin-slow, .spin-slower,
+  .float-y, .float-y-2, .float-y-3, .scan-beam, .node-live,
+  .drift-3d, .drift-3d-b { animation: none; }
+  .card-3d, .lift-3d { transition: none; }
+  .tilt-a, .tilt-b, .tilt-c, .hero-frame-3d, .hero-report-3d { transform: none; }
+}
+
+/* Settings → Reduce motion: the user can switch every animation and tilt
+   off from the Settings page; the class lands on <html>. */
+.motion-off *, .motion-off *::before, .motion-off *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.motion-off .tilt-a, .motion-off .tilt-b, .motion-off .tilt-c,
+.motion-off .hero-frame-3d, .motion-off .hero-report-3d { transform: none; }

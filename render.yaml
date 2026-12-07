@@ -1,0 +1,21 @@
+# Render Blueprint — deploy with: Render Dashboard → New → Blueprint → connect the repo.
+# Or: New → Web Service → pick the repo, Bun environment, and the commands below.
+services:
+  - type: web
+    name: multi-agent-orchestra
+    env: bun
+    plan: free
+    buildCommand: bun install && bun run build
+    startCommand: bun run start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      # Optional: better web search for the Research agent.
+      # Leave unset to use free DuckDuckGo search.
+      - key: TAVILY_API_KEY
+        sync: false

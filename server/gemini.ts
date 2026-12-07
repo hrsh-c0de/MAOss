@@ -1,0 +1,141 @@
+// Google Gemini client (replaces ctx.inference from the Muse app).
+// API key comes ONLY from the GEMINI_API_KEY environment variable —
+// never hardcode a key. Model defaults to gemini-2.0-flash (free tier);
+// override with GEMINI_MODEL.
+//
+// MOCK_AI=1 is a LOCAL-TEST-ONLY stub: it returns deterministic canned
+// outputs so the pipeline can be tested end-to-end without a real key.
+// It is NOT the real path and must never be set on Render.
+
+import { GoogleGenerativeAI } from "@google/generative-ai";
+import type { z } from "zod";
+
+export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+export const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
+
+function mockOutput(kind: string, prompt = ""): Record<string, unknown> {
+  // Canned, schema-shaped outputs used only when MOCK_AI=1.
+  if (kind === "plan") {
+    return {
+      summary: "[MOCK] Manager planned the task into Research, Data, Coding and Analysis.",
+      subtasks: [
+        { agent: "Research", objective: "Gather the facts and sources this task needs." },
+        { agent: "Data", objective: "Structure the key numbers into figures, tables and charts." },
+        { agent: "Coding", objective: "Write a short Python script that reproduces the key figures." },
+        { agent: "Analysis", objective: "Interpret the results and recommend concrete next steps." },
+      ],
+      successCriteria: ["Report covers the task", "Numbers are consistent", "Code uses the real figures"],
+    };
+  }
+  if (kind === "research") {
+    return {
+      findings: [
+        { title: "[MOCK] Key fact one", detail: "Mock research finding for local testing.", sourceTitle: null, sourceUrl: null },
+        { title: "[MOCK] Key fact two", detail: "A second mock finding for local testing.", sourceTitle: null, sourceUrl: null },
+      ],
+      keyPoints: ["Mock point one", "Mock point two"],
+    };
+  }
+  if (kind === "data") {
+    return {
+      figures: [
+        { label: "Mock total", value: "100", note: "Mock figure for local testing" },
+        { label: "Mock average", value: "50", note: "Mock figure for local testing" },
+      ],
+      tables: [{ title: "Mock table", columns: ["Item", "Value"], rows: [["A", "50"], ["B", "50"]] }],
+      charts: [{ title: "Mock chart", type: "bar", unit: "units", data: [{ label: "A", value: 50 }, { label: "B", value: 50 }] }],
+      notes: ["Mock data output — local test only."],
+    };
+  }
+  if (kind === "coding") {
+    // Embed real numbers from the Data Agent's output so the Coding
+    // validation — code must contain >= 2 Data numbers — passes, exactly
+    // as a good real model output would. Take them from the Data section
+    // of the prompt specifically: the whole prompt also carries Research
+    // search snippets whose numbers (prices, IDs, dates) are not Data
+    // figures, and grabbing the first numbers in the prompt can fill the
+    // script with those instead (that made mock runs fail Coding).
+    const dataAt = prompt.indexOf("--- Output of the Data Agent");
+    const dataSection =
+      dataAt >= 0
+        ? prompt.slice(dataAt)
+        : prompt;
+    const nums = Array.from(
+      new Set((dataSection.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).filter((n) => Number.isFinite(n) && Math.abs(n) >= 10)),
+    ).slice(0, 6);
+    const shown = nums.length > 0 ? nums : [50, 50];
+    return {
+      language: "python",
+      code: `# Mock script (local test only)\nvalues = [${shown.join(", ")}]\nprint('Total:', sum(values))\nprint('Average:', round(sum(values) / len(values), 1))\n`,
+      explanation: "Mock coding output for local testing.",
+      usesOutputs: ["Data"],
+    };
+  }
+  if (kind === "analysis") {
+    return {
+      headline: "[MOCK] The mock run completed cleanly.",
+      insights: [
+        { title: "Mock insight", detail: "Mock analysis for local testing." },
+        { title: "Mock priority", detail: "Check the real run once a Gemini key is set." },
+      ],
+      recommendations: ["Set GEMINI_API_KEY and re-run for real results."],
+      limitations: ["This output was produced by the MOCK_AI stub, not Gemini."],
+    };
+  }
+  if (kind === "voice") {
+    return {
+      reply: "[MOCK] Got it — I put that in the task box for you. Say start task when you are ready.",
+      action: "fill_task",
+      taskText: prompt.includes("USER JUST SAID") ? "Mock task from voice" : null,
+      view: null,
+      followUp: true,
+    };
+  }
+  if (kind === "image") {
+    return { description: "[MOCK] An attached image (mock description).", extractedText: "", dataPoints: [] };
+  }
+  // final
+  return {
+    title: "[MOCK] Mock final report",
+    summary: "Mock final report produced by the local-test stub.",
+    highlights: ["Mock highlight one", "Mock highlight two"],
+    sections: [
+      { heading: "What was done", body: "Mock sections for local testing." },
+      { heading: "Next steps", body: "Set GEMINI_API_KEY and re-run for real results." },
+    ],
+  };
+}
+
+export async function completeJson<T>(
+  kind: string,
+  prompt: string,
+  schema: z.ZodType<T>,
+  image?: { dataBase64: string; mimeType: string },
+): Promise<T> {
+  if (process.env.MOCK_AI === "1") {
+    return schema.parse(mockOutput(kind, prompt)) as T;
+  }
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    throw new Error(
+      "GEMINI_API_KEY is not set. Add it in Render → Environment (or in a local .env file) and restart the service.",
+    );
+  }
+  const ai = new GoogleGenerativeAI(key);
+  const model = ai.getGenerativeModel({
+    model: GEMINI_MODEL,
+    generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+  });
+  const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: prompt }];
+  if (image) parts.push({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } });
+  const result = await model.generateContent({ contents: [{ role: "user", parts }] });
+  const text = result.response.text();
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new Error(`Gemini returned text that was not valid JSON: ${cleaned.slice(0, 200)}`);
+  }
+  return schema.parse(parsed);
+}

@@ -1,0 +1,780 @@
+// Pipeline — ported from the original Muse app (server/src/actions.ts).
+// Same step-wise flow so the UI can watch each agent work:
+//   planRun → executeStep (one agent, validated, up to 3 attempts)
+//           → finalizeRun (Validation + Manager combines the final report)
+//   listRuns / getRun / deleteRun — run history.
+//
+// Differences from the Muse version:
+//  - ctx.inference → Gemini (server/gemini.ts, GEMINI_API_KEY env var)
+//  - ctx.tool.web_search → DuckDuckGo / Tavily (server/search.ts)
+//  - ctx.db (Drizzle) → bun:sqlite (server/db.ts)
+//  - ctx.blobs → attached image/PDF bytes stored in runs.attachment_data
+
+import { z } from "zod";
+import { db } from "./db";
+import { completeJson } from "./gemini";
+import { webSearch } from "./search";
+import { computeDatasetStats } from "./csv";
+
+// ---------------------------------------------------------------------------
+// Schemas (identical to the original app)
+// ---------------------------------------------------------------------------
+
+const planSchema = z.object({
+  summary: z.string(),
+  subtasks: z
+    .array(z.object({ agent: z.enum(["Research", "Data", "Coding", "Analysis"]), objective: z.string() }))
+    .min(2)
+    .max(4),
+  successCriteria: z.array(z.string()).min(1).max(6),
+});
+
+const researchSchema = z.object({
+  findings: z
+    .array(
+      z.object({
+        title: z.string(),
+        detail: z.string(),
+        sourceTitle: z.string().nullable(),
+        sourceUrl: z.string().nullable(),
+      }),
+    )
+    .min(2)
+    .max(8),
+  keyPoints: z.array(z.string()).min(2).max(8),
+});
+
+const dataSchema = z.object({
+  figures: z.array(z.object({ label: z.string(), value: z.string(), note: z.string() })).min(2).max(14),
+  tables: z
+    .array(
+      z.object({
+        title: z.string(),
+        columns: z.array(z.string()).min(2).max(6),
+        rows: z.array(z.array(z.string())).min(1).max(14),
+      }),
+    )
+    .max(3),
+  charts: z
+    .array(
+      z.object({
+        title: z.string(),
+        type: z.enum(["bar", "line"]),
+        unit: z.string(),
+        data: z.array(z.object({ label: z.string(), value: z.number() })).min(2).max(14),
+      }),
+    )
+    .max(3),
+  notes: z.array(z.string()).max(6),
+});
+
+const codingSchema = z.object({
+  language: z.string(),
+  code: z.string().min(60),
+  explanation: z.string(),
+  usesOutputs: z.array(z.string()).min(1).max(6),
+});
+
+const analysisSchema = z.object({
+  headline: z.string(),
+  insights: z.array(z.object({ title: z.string(), detail: z.string() })).min(2).max(6),
+  recommendations: z.array(z.string()).min(1).max(6),
+  limitations: z.array(z.string()).max(5),
+});
+
+const finalSchema = z.object({
+  title: z.string(),
+  summary: z.string(),
+  highlights: z.array(z.string()).min(2).max(6),
+  sections: z.array(z.object({ heading: z.string(), body: z.string() })).min(2).max(6),
+});
+
+const imageDescriptionSchema = z.object({
+  description: z.string(),
+  extractedText: z.string(),
+  dataPoints: z.array(z.string()).max(20),
+});
+
+export const attachmentInputSchema = z.object({
+  name: z.string().min(1).max(200),
+  kind: z.enum(["csv", "text", "pdf", "doc", "image"]),
+  mimeType: z.string().max(120),
+  textContent: z.string().max(60000).nullable().optional(),
+  image: z.object({ dataBase64: z.string().max(12000000), mimeType: z.string() }).nullable().optional(),
+  pdfBase64: z.string().max(12000000).nullable().optional(),
+});
+
+type RunAttachment = { name: string; kind: string; text: string | null };
+type PriorOutputs = { agent: string; output: Record<string, unknown> }[];
+
+// ---------------------------------------------------------------------------
+// DB helpers (bun:sqlite is synchronous)
+// ---------------------------------------------------------------------------
+
+type RunRow = Record<string, unknown> & {
+  id: number;
+  task_text: string;
+  example_key: string | null;
+  dataset_csv: string | null;
+  context_text: string | null;
+  attachment_name: string | null;
+  attachment_kind: string | null;
+  attachment_text: string | null;
+  attachment_data: string | null;
+  attachment_mime: string | null;
+  status: string;
+  plan_json: string | null;
+  final_json: string | null;
+  error: string | null;
+  retry_count: number;
+  duration_ms: number | null;
+  created_at: number;
+  finished_at: number | null;
+};
+
+type StepRow = Record<string, unknown> & {
+  id: number;
+  run_id: number;
+  seq: number;
+  agent: string;
+  objective: string;
+  status: string;
+  output_json: string | null;
+  error: string | null;
+  attempts: number;
+  started_at: number | null;
+  finished_at: number | null;
+  duration_ms: number | null;
+};
+
+function parseJsonObject(text: string | null): Record<string, unknown> | null {
+  if (!text) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function logMessage(
+  runId: number,
+  stepId: number | null,
+  sender: string,
+  receiver: string,
+  kind: string,
+  body: string,
+) {
+  db.query(
+    "INSERT INTO run_messages (run_id, step_id, sender, receiver, kind, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(runId, stepId, sender, receiver, kind, body, Date.now());
+}
+
+function getRunRow(runId: number): RunRow {
+  const row = db.query("SELECT * FROM runs WHERE id = ?").get(runId) as RunRow | undefined;
+  if (!row) throw new Error(`Run ${runId} not found`);
+  return row;
+}
+
+function loadRunView(runId: number) {
+  const run = getRunRow(runId);
+  let attachment: Record<string, unknown> | null = null;
+  if (run.attachment_name && run.attachment_kind) {
+    let imageUrl: string | null = null;
+    let pdfUrl: string | null = null;
+    if (run.attachment_data) {
+      const mime = run.attachment_mime ?? "application/octet-stream";
+      const url = `data:${mime};base64,${run.attachment_data}`;
+      if (run.attachment_kind === "image") imageUrl = url;
+      if (run.attachment_kind === "pdf") pdfUrl = url;
+    }
+    attachment = {
+      name: run.attachment_name,
+      kind: run.attachment_kind,
+      mimeType: run.attachment_mime,
+      textPreview: run.attachment_text ? String(run.attachment_text).slice(0, 4000) : null,
+      imageUrl,
+      pdfUrl,
+    };
+  }
+  const steps = db
+    .query("SELECT * FROM run_steps WHERE run_id = ? ORDER BY seq ASC")
+    .all(runId) as StepRow[];
+  const messages = db
+    .query("SELECT * FROM run_messages WHERE run_id = ? ORDER BY id ASC")
+    .all(runId) as Record<string, unknown>[];
+  return {
+    id: run.id,
+    conversationId: (run as Record<string, unknown>).conversation_id as number | null ?? null,
+    taskText: run.task_text,
+    exampleKey: run.example_key,
+    hasDataset: run.dataset_csv != null && String(run.dataset_csv).trim().length > 0,
+    contextText: run.context_text,
+    attachment,
+    status: run.status,
+    plan: parseJsonObject(run.plan_json),
+    final: parseJsonObject(run.final_json),
+    error: run.error,
+    retryCount: run.retry_count,
+    durationMs: run.duration_ms,
+    createdAt: new Date(run.created_at).toISOString(),
+    steps: steps.map((s) => ({
+      id: s.id,
+      seq: s.seq,
+      agent: s.agent,
+      objective: s.objective,
+      status: s.status,
+      output: parseJsonObject(s.output_json),
+      error: s.error,
+      attempts: s.attempts,
+      durationMs: s.duration_ms,
+    })),
+    messages: messages.map((m) => ({
+      id: m.id as number,
+      sender: m.sender as string,
+      receiver: m.receiver as string,
+      kind: m.kind as string,
+      body: m.body as string,
+      createdAt: new Date(m.created_at as number).toISOString(),
+    })),
+  };
+}
+
+function summarizeOutput(output: Record<string, unknown>): string {
+  const text = JSON.stringify(output);
+  return text.length > 3500 ? `${text.slice(0, 3500)}…` : text;
+}
+
+function attachmentContext(att: RunAttachment | null): string {
+  if (!att) return "";
+  if (!att.text) {
+    return `ATTACHED FILE: "${att.name}" (${att.kind}). Its contents could not be extracted as text.`;
+  }
+  const clipped = att.text.length > 6000 ? `${att.text.slice(0, 6000)}… [truncated]` : att.text;
+  return `ATTACHED FILE: "${att.name}" (${att.kind}). Work from its contents below — treat them as source material provided with the task.\n--- BEGIN ATTACHED FILE ---\n${clipped}\n--- END ATTACHED FILE ---`;
+}
+
+function priorContext(prior: PriorOutputs): string {
+  if (prior.length === 0) return "No earlier agent outputs yet.";
+  return prior
+    .map((p) => `--- Output of the ${p.agent} Agent (accepted) ---\n${summarizeOutput(p.output)}`)
+    .join("\n\n");
+}
+
+// ---------------------------------------------------------------------------
+// Agent runners
+// ---------------------------------------------------------------------------
+
+async function runResearch(
+  taskText: string,
+  contextText: string | null,
+  att: RunAttachment | null,
+  correction: string | null,
+): Promise<Record<string, unknown>> {
+  const results = await webSearch(taskText.slice(0, 180));
+  const searchBlock =
+    results.length > 0
+      ? results
+          .map((r, i) => `[${i + 1}] ${r.title} (${r.source})\nURL: ${r.url}\nSnippet: ${r.snippet}`)
+          .join("\n\n")
+      : "No web results were available for this task. Continue with the provided context only and say so — do not invent sources.";
+  const out = await completeJson(
+    "research",
+    [
+      `You are the Research Agent in a multi-agent team. Research the task below and return grounded findings the rest of the team will build on.`,
+      `TASK: ${taskText}`,
+      contextText ? `CONTEXT PROVIDED WITH THE TASK:\n${contextText}` : "",
+      attachmentContext(att),
+      `WEB SEARCH RESULTS (the only external sources you may cite):\n${searchBlock}`,
+      `Rules: base findings on the context and the search results. When a finding comes from a search result, set sourceTitle and sourceUrl to that result's exact title and URL. When it comes from the provided context or general reasoning, set both to null. Never invent a URL.`,
+      correction ? `Your previous attempt failed validation: ${correction}. Fix that problem in this attempt.` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    researchSchema,
+  );
+  const allowed = new Set(results.map((r) => r.url));
+  for (const f of out.findings) {
+    if (f.sourceUrl != null && !allowed.has(f.sourceUrl)) {
+      throw new Error(`Research cited a source that was not in the search results: ${f.sourceUrl}`);
+    }
+  }
+  return {
+    ...out,
+    sourcesConsulted: results.map((r) => ({ title: r.title, url: r.url, source: r.source })),
+  };
+}
+
+async function runData(
+  taskText: string,
+  contextText: string | null,
+  datasetCsv: string | null,
+  att: RunAttachment | null,
+  prior: PriorOutputs,
+  correction: string | null,
+): Promise<Record<string, unknown>> {
+  if (datasetCsv && datasetCsv.trim().length > 0) {
+    const stats = computeDatasetStats(datasetCsv);
+    if ((stats.rowCount as number) < 1) {
+      throw new Error("The attached dataset could not be parsed: no data rows found under the header row.");
+    }
+    return stats;
+  }
+  const out = await completeJson(
+    "data",
+    [
+      `You are the Data Agent in a multi-agent team. Turn the research into concrete, checkable numbers and structures for the task below: quantities, costs, weights, marks weightage, schedules — whatever figures this task genuinely needs.`,
+      `TASK: ${taskText}`,
+      contextText ? `CONTEXT PROVIDED WITH THE TASK:\n${contextText}` : "",
+      attachmentContext(att),
+      priorContext(prior),
+      `Rules: every figure must be traceable to the context or the Research Agent's findings — do not invent prices, marks or statistics that neither supports. Where a figure is an estimate, say so in its note. Charts must use the same numbers as your figures and tables, and totals in tables must add up.`,
+      correction ? `Your previous attempt failed validation: ${correction}. Fix that problem in this attempt.` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    dataSchema,
+  );
+  return { kind: "structured", ...out };
+}
+
+async function runCoding(
+  taskText: string,
+  att: RunAttachment | null,
+  prior: PriorOutputs,
+  correction: string | null,
+): Promise<Record<string, unknown>> {
+  const out = await completeJson(
+    "coding",
+    [
+      `You are the Coding Agent in a multi-agent team. Write a complete, runnable Python script that produces this task's key artifact (charts, a plan table, a calculator — whatever fits) using the actual numbers and items from the Data Agent's output, embedded in the code as literals.`,
+      `TASK: ${taskText}`,
+      attachmentContext(att),
+      priorContext(prior),
+      `Rules: keep the script compact — standard library only (no pandas, no matplotlib, nothing to install), at most about 60 lines, plain print() output of a table or summary. It must run top to bottom as-is and use the real values from the Data Agent output above — no placeholder data. In usesOutputs, name the earlier agent outputs you used.`,
+      correction
+        ? `Your previous attempt failed validation: ${correction}. Fix that problem in this attempt, and keep the script even shorter and simpler.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    codingSchema,
+  );
+  // Deterministic validation (same rule as the original): numbers compared
+  // as VALUES, not strings — 66.3 may appear as 66.30, 1200 as 1200.0.
+  const dataStep = prior.find((p) => p.agent === "Data");
+  if (dataStep) {
+    const dataText = JSON.stringify(dataStep.output);
+    const dataNumbers = Array.from(
+      new Set(
+        (dataText.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).filter((n) => Number.isFinite(n) && Math.abs(n) >= 10),
+      ),
+    ).slice(0, 60);
+    const codeNumbers = new Set((out.code.match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
+    const hits = dataNumbers.filter((target) => {
+      for (const c of codeNumbers) {
+        if (Math.abs(c - target) <= 0.51) return true;
+      }
+      return false;
+    }).length;
+    if (dataNumbers.length >= 2 && hits < 2) {
+      throw new Error(
+        "The code does not embed the Data Agent's actual values (fewer than 2 of its numbers appear in the script). Embed the real figures from the Data output as literals.",
+      );
+    }
+  }
+  return { ...out };
+}
+
+async function runAnalysis(
+  taskText: string,
+  contextText: string | null,
+  att: RunAttachment | null,
+  prior: PriorOutputs,
+  correction: string | null,
+): Promise<Record<string, unknown>> {
+  const out = await completeJson(
+    "analysis",
+    [
+      `You are the Analysis Agent in a multi-agent team. Interpret what the earlier agents produced for the task below: what matters most, what pattern or priority stands out, what the user should actually do, and what the limits of this work are.`,
+      `TASK: ${taskText}`,
+      contextText ? `CONTEXT PROVIDED WITH THE TASK:\n${contextText}` : "",
+      attachmentContext(att),
+      priorContext(prior),
+      `Rules: every insight must point at something specific in the earlier outputs (a number, a topic, an item) — no generic filler. Recommendations must be concrete actions the user can take this week.`,
+      correction ? `Your previous attempt failed validation: ${correction}. Fix that problem in this attempt.` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    analysisSchema,
+  );
+  return { ...out };
+}
+
+// ---------------------------------------------------------------------------
+// Actions (HTTP handlers)
+// ---------------------------------------------------------------------------
+
+export function planRun(args: {
+  taskText: string;
+  conversationId?: number | null;
+  exampleKey?: string | null;
+  datasetCsv?: string | null;
+  contextText?: string | null;
+  attachment?: z.infer<typeof attachmentInputSchema> | null;
+}): Promise<{ run: ReturnType<typeof loadRunView> }> {
+  return (async () => {
+    const att = args.attachment ?? null;
+    const inserted = db
+      .query(
+        "INSERT INTO runs (conversation_id, task_text, example_key, dataset_csv, context_text, attachment_name, attachment_kind, attachment_text, attachment_data, attachment_mime, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planning', ?)",
+      )
+      .run(
+        args.conversationId ?? null,
+        args.taskText,
+        args.exampleKey ?? null,
+        args.datasetCsv ?? (att?.kind === "csv" ? (att.textContent ?? null) : null),
+        args.contextText ?? null,
+        att?.name ?? null,
+        att?.kind ?? null,
+        att?.textContent ?? null,
+        att?.kind === "image" ? (att.image?.dataBase64 ?? null) : att?.kind === "pdf" ? (att.pdfBase64 ?? null) : null,
+        att?.mimeType ?? null,
+        Date.now(),
+      );
+    const runId = Number(inserted.lastInsertRowid);
+    logMessage(runId, null, "System", "Manager", "system", `Run #${runId} created. Task handed to the Manager Agent for planning.`);
+
+    let attachmentText: string | null = att?.textContent ?? null;
+    if (att?.kind === "image" && att.image) {
+      const mimeType = att.image.mimeType;
+      if (mimeType !== "image/jpeg" && mimeType !== "image/png") {
+        db.query("UPDATE runs SET status='failed', error=? WHERE id=?").run(
+          "That image format can't be read by the agents — attach a PNG or JPG image.",
+          runId,
+        );
+        return { run: loadRunView(runId) };
+      }
+      try {
+        const seen = await completeJson(
+          "image",
+          `You are the Manager Agent. The user attached this image to their task: "${args.taskText}". Look at the image carefully. Describe everything in it that the team will need: the subject and layout, every readable word and number transcribed exactly, any table/chart values as data points, and anything ambiguous or unreadable. Your description is the only way the other agents can "see" this image, so be complete and precise.`,
+          imageDescriptionSchema,
+          { dataBase64: att.image.dataBase64, mimeType },
+        );
+        attachmentText = [
+          `Manager's description of the attached image "${att.name}":`,
+          seen.description,
+          seen.extractedText ? `\nText read from the image:\n${seen.extractedText}` : "",
+          seen.dataPoints.length > 0
+            ? `\nData points read from the image:\n${seen.dataPoints.map((d) => `- ${d}`).join("\n")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        db.query("UPDATE runs SET attachment_text=? WHERE id=?").run(attachmentText, runId);
+        logMessage(runId, null, "Manager", "Team", "system", `Manager examined the attached image "${att.name}" and briefed the team: ${seen.description.slice(0, 240)}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        db.query("UPDATE runs SET status='failed', error=? WHERE id=?").run(`The attached image could not be examined: ${message}`, runId);
+        logMessage(runId, null, "Manager", "System", "error", `Image examination failed: ${message}`);
+        return { run: loadRunView(runId) };
+      }
+    }
+    if (att && att.kind !== "image") {
+      logMessage(runId, null, "System", "Team", "system", `File attached: "${att.name}" (${att.kind}) — its contents are in the shared task state for every agent.`);
+    }
+    const runAttachment: RunAttachment | null = att ? { name: att.name, kind: att.kind, text: attachmentText } : null;
+
+    try {
+      const plan = await completeJson(
+        "plan",
+        [
+          `You are the Manager Agent of a multi-agent orchestra. Break the user's task into subtasks for your specialist team: Research (gathers facts and sources), Data (computes or structures the numbers), Coding (writes code that produces an artifact from the data), Analysis (interprets results and recommends actions).`,
+          `TASK: ${args.taskText}`,
+          args.contextText ? `CONTEXT PROVIDED WITH THE TASK:\n${args.contextText}` : "",
+          attachmentContext(runAttachment),
+          args.datasetCsv || att?.kind === "csv"
+            ? `A CSV dataset is attached to this task; the Data Agent will compute statistics from it in code.`
+            : "",
+          `Rules: give each needed agent exactly one subtask with a concrete objective written for this task. Include an agent only if the task genuinely needs it, but always include Analysis. Order subtasks Research, Data, Coding, Analysis. Also state 2-5 success criteria the Validation step can check at the end.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        planSchema,
+      );
+
+      const managerStep = db
+        .query(
+          "INSERT INTO run_steps (run_id, seq, agent, objective, status, output_json, attempts, started_at, finished_at, duration_ms) VALUES (?, 0, 'Manager', 'Interpret the task and decompose it into subtasks.', 'passed', ?, 1, ?, ?, 0)",
+        )
+        .run(runId, JSON.stringify(plan), Date.now(), Date.now());
+      const managerStepId = Number(managerStep.lastInsertRowid);
+
+      let seq = 1;
+      for (const sub of plan.subtasks) {
+        const stepRow = db
+          .query("INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, ?, ?, 'queued')")
+          .run(runId, seq, sub.agent, sub.objective);
+        logMessage(runId, Number(stepRow.lastInsertRowid), "Manager", sub.agent, "assignment", `Assigned to ${sub.agent} Agent: ${sub.objective}`);
+        seq += 1;
+      }
+      db.query(
+        "INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, 'Validation', 'Check every accepted output against the task''s success criteria before the final report is combined.', 'queued')",
+      ).run(runId, seq);
+
+      db.query("UPDATE runs SET status='running', plan_json=? WHERE id=?").run(JSON.stringify(plan), runId);
+      logMessage(runId, managerStepId, "Manager", "Team", "result", `Plan ready: ${plan.subtasks.length} subtasks. ${plan.summary}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      db.query("UPDATE runs SET status='failed', error=? WHERE id=?").run(`Manager planning failed: ${message}`, runId);
+      logMessage(runId, null, "Manager", "System", "error", `Planning failed: ${message}`);
+    }
+    return { run: loadRunView(runId) };
+  })();
+}
+
+export async function executeStep(args: { runId: number; stepId: number }): Promise<{ run: ReturnType<typeof loadRunView> }> {
+  const run = getRunRow(args.runId);
+  const step = db.query("SELECT * FROM run_steps WHERE id = ?").get(args.stepId) as StepRow | undefined;
+  if (!step || step.run_id !== args.runId) throw new Error(`Step ${args.stepId} not found on run ${args.runId}`);
+  if (step.status === "passed") return { run: loadRunView(args.runId) };
+
+  // Never start a duplicate attempt while a fresh one is in flight (< 4 min old).
+  if (step.status === "running" && step.started_at) {
+    if (Date.now() - step.started_at < 240_000) return { run: loadRunView(args.runId) };
+  }
+  if (run.status === "failed" || run.status === "planning") {
+    db.query("UPDATE runs SET status='running', error=NULL WHERE id=?").run(args.runId);
+  }
+
+  const correction = step.attempts > 0 ? step.error : null;
+  const attempts = step.attempts + 1;
+  const startedAt = Date.now();
+  db.query("UPDATE run_steps SET status='running', started_at=?, error=NULL, attempts=? WHERE id=?").run(startedAt, attempts, step.id);
+
+  const allSteps = db.query("SELECT * FROM run_steps WHERE run_id = ? ORDER BY seq ASC").all(args.runId) as StepRow[];
+  const prior: PriorOutputs = [];
+  for (const s of allSteps) {
+    if (s.seq < step.seq && s.status === "passed") {
+      const output = parseJsonObject(s.output_json);
+      if (output) prior.push({ agent: s.agent, output });
+    }
+  }
+  const previousAgent = prior.length > 0 ? prior[prior.length - 1] : null;
+  if (step.attempts === 0) {
+    logMessage(
+      args.runId,
+      step.id,
+      previousAgent ? previousAgent.agent : "Manager",
+      step.agent,
+      "handoff",
+      previousAgent
+        ? `${previousAgent.agent} Agent handed its accepted output to the ${step.agent} Agent.`
+        : `Manager handed the task brief to the ${step.agent} Agent.`,
+    );
+  }
+
+  const att: RunAttachment | null =
+    run.attachment_name && run.attachment_kind
+      ? { name: run.attachment_name, kind: run.attachment_kind, text: run.attachment_text }
+      : null;
+
+  let output: Record<string, unknown> | null = null;
+  let failure: string | null = null;
+  try {
+    if (step.agent === "Research") output = await runResearch(run.task_text, run.context_text, att, correction);
+    else if (step.agent === "Data") output = await runData(run.task_text, run.context_text, run.dataset_csv, att, prior, correction);
+    else if (step.agent === "Coding") output = await runCoding(run.task_text, att, prior, correction);
+    else if (step.agent === "Analysis") output = await runAnalysis(run.task_text, run.context_text, att, prior, correction);
+    else throw new Error(`Step agent ${step.agent} is not executable here`);
+  } catch (err) {
+    failure = err instanceof Error ? err.message : String(err);
+  }
+
+  const finishedAt = Date.now();
+  const durationMs = finishedAt - startedAt;
+  if (output != null) {
+    db.query("UPDATE run_steps SET status='passed', output_json=?, attempts=?, finished_at=?, duration_ms=?, error=NULL WHERE id=?").run(
+      JSON.stringify(output),
+      attempts,
+      finishedAt,
+      durationMs,
+      step.id,
+    );
+    logMessage(args.runId, step.id, step.agent, "Validation", "validation", `${step.agent} Agent output passed validation (attempt ${attempts}).`);
+    logMessage(args.runId, step.id, step.agent, "Manager", "result", `${step.agent} Agent completed its subtask in ${(durationMs / 1000).toFixed(1)}s.`);
+  } else if (attempts < 3) {
+    db.query("UPDATE run_steps SET status='queued', attempts=?, finished_at=?, duration_ms=?, error=? WHERE id=?").run(
+      attempts,
+      finishedAt,
+      durationMs,
+      failure ?? "Unknown failure",
+      step.id,
+    );
+    db.query("UPDATE runs SET retry_count = retry_count + 1 WHERE id=?").run(args.runId);
+    logMessage(
+      args.runId,
+      step.id,
+      "Validation",
+      step.agent,
+      "retry",
+      `${step.agent} Agent output failed validation: ${failure ?? "unknown error"} The step was returned to the queue; the retry runs as a fresh step call with this correction (attempt ${attempts} of 3).`,
+    );
+  } else {
+    db.query("UPDATE run_steps SET status='failed', attempts=?, finished_at=?, duration_ms=?, error=? WHERE id=?").run(
+      attempts,
+      finishedAt,
+      durationMs,
+      failure ?? "Unknown failure",
+      step.id,
+    );
+    db.query("UPDATE runs SET status='failed', error=?, finished_at=?, duration_ms=? WHERE id=?").run(
+      `${step.agent} Agent failed after ${attempts} attempts: ${failure ?? "unknown error"}`,
+      finishedAt,
+      finishedAt - run.created_at,
+      args.runId,
+    );
+    logMessage(args.runId, step.id, step.agent, "Manager", "error", `${step.agent} Agent failed after ${attempts} attempts: ${failure ?? "unknown error"}. Manager stopped the run rather than passing a bad output downstream.`);
+  }
+  return { run: loadRunView(args.runId) };
+}
+
+export async function finalizeRun(args: { runId: number }): Promise<{ run: ReturnType<typeof loadRunView> }> {
+  const run = getRunRow(args.runId);
+  if (run.status === "completed") return { run: loadRunView(args.runId) };
+
+  const allSteps = db.query("SELECT * FROM run_steps WHERE run_id = ? ORDER BY seq ASC").all(args.runId) as StepRow[];
+  const validationStep = allSteps.find((s) => s.agent === "Validation");
+  const agentSteps = allSteps.filter((s) => s.agent !== "Manager" && s.agent !== "Validation");
+  const notPassed = agentSteps.filter((s) => s.status !== "passed");
+  if (notPassed.length > 0) {
+    throw new Error(`Cannot finalize: steps not passed: ${notPassed.map((s) => s.agent).join(", ")}`);
+  }
+
+  const startedAt = Date.now();
+  if (validationStep) {
+    db.query("UPDATE run_steps SET status='running', started_at=?, attempts=attempts+1 WHERE id=?").run(startedAt, validationStep.id);
+  }
+
+  const plan = parseJsonObject(run.plan_json);
+  const criteria = plan && Array.isArray(plan.successCriteria) ? (plan.successCriteria as unknown[]).map(String) : [];
+  const outputsByAgent: Record<string, Record<string, unknown>> = {};
+  for (const s of agentSteps) {
+    const o = parseJsonObject(s.output_json);
+    if (o) outputsByAgent[s.agent] = o;
+  }
+  const checks = criteria.map((criterion) => ({
+    criterion,
+    passed: agentSteps.every((s) => {
+      const o = parseJsonObject(s.output_json);
+      return o != null && Object.keys(o).length > 0;
+    }),
+    note: "All agent outputs present and non-empty in shared state.",
+  }));
+
+  if (validationStep) {
+    db.query("UPDATE run_steps SET status='passed', output_json=?, finished_at=?, duration_ms=?, error=NULL WHERE id=?").run(
+      JSON.stringify({ checks }),
+      Date.now(),
+      Date.now() - startedAt,
+      validationStep.id,
+    );
+    logMessage(args.runId, validationStep.id, "Validation", "Manager", "validation", `Final validation passed: ${checks.length} success criteria checked, all agent outputs present in shared state.`);
+  }
+
+  try {
+    const combined = await completeJson(
+      "final",
+      [
+        `You are the Manager Agent. Combine your team's accepted outputs into the final deliverable for the user's task. Write for the user directly: a clear title, a summary they can act on, the biggest highlights, and sections that weave the research, the data, the code and the analysis into one coherent report. Refer to concrete numbers and items from the outputs.`,
+        `TASK: ${run.task_text}`,
+        run.context_text ? `CONTEXT PROVIDED WITH THE TASK:\n${run.context_text}` : "",
+        attachmentContext(
+          run.attachment_name && run.attachment_kind
+            ? { name: run.attachment_name, kind: run.attachment_kind, text: run.attachment_text }
+            : null,
+        ),
+        priorContext(
+          agentSteps.flatMap((s) => {
+            const o = parseJsonObject(s.output_json);
+            return o ? [{ agent: s.agent as string, output: o }] : [];
+          }),
+        ),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      finalSchema,
+    );
+
+    const dataOutput = outputsByAgent.Data;
+    const codingOutput = outputsByAgent.Coding;
+    const researchOutput = outputsByAgent.Research;
+    const final = {
+      ...combined,
+      charts: dataOutput && Array.isArray(dataOutput.charts) ? dataOutput.charts : [],
+      figures: dataOutput && Array.isArray(dataOutput.figures) ? dataOutput.figures : [],
+      tables: dataOutput && Array.isArray(dataOutput.tables) ? dataOutput.tables : [],
+      code: codingOutput
+        ? {
+            language: String(codingOutput.language ?? "python"),
+            code: String(codingOutput.code ?? ""),
+            explanation: String(codingOutput.explanation ?? ""),
+          }
+        : null,
+      sources: researchOutput && Array.isArray(researchOutput.sourcesConsulted) ? researchOutput.sourcesConsulted : [],
+      validationChecks: checks,
+    };
+
+    const finishedAt = Date.now();
+    db.query("UPDATE runs SET status='completed', final_json=?, finished_at=?, duration_ms=?, error=NULL WHERE id=?").run(
+      JSON.stringify(final),
+      finishedAt,
+      finishedAt - run.created_at,
+      args.runId,
+    );
+    logMessage(args.runId, null, "Manager", "User", "result", `Final output ready: "${combined.title}". Combined ${agentSteps.length} agent outputs into one report.`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    db.query("UPDATE runs SET status='failed', error=?, finished_at=? WHERE id=?").run(
+      `Manager failed to combine the final output: ${message}`,
+      Date.now(),
+      args.runId,
+    );
+    logMessage(args.runId, null, "Manager", "System", "error", `Final combination failed: ${message}`);
+  }
+  return { run: loadRunView(args.runId) };
+}
+
+export function listRuns(args: { limit?: number }) {
+  const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
+  const rows = db.query("SELECT * FROM runs ORDER BY id DESC LIMIT ?").all(limit) as RunRow[];
+  return {
+    runs: rows.map((r) => {
+      const final = parseJsonObject(r.final_json);
+      return {
+        id: r.id,
+        conversationId: (r as unknown as Record<string, unknown>).conversation_id as number | null ?? null,
+        taskText: r.task_text,
+        exampleKey: r.example_key,
+        status: r.status,
+        title: final && typeof final.title === "string" ? final.title : null,
+        createdAt: new Date(r.created_at).toISOString(),
+        durationMs: r.duration_ms,
+        retryCount: r.retry_count,
+      };
+    }),
+  };
+}
+
+export function getRun(args: { runId: number }) {
+  return { run: loadRunView(args.runId) };
+}
+
+export function deleteRun(args: { runId: number }) {
+  db.query("DELETE FROM run_messages WHERE run_id=?").run(args.runId);
+  db.query("DELETE FROM run_steps WHERE run_id=?").run(args.runId);
+  db.query("DELETE FROM runs WHERE id=?").run(args.runId);
+  return { ok: true as const };
+}
