@@ -4,6 +4,11 @@
 // override with GEMINI_MODEL. gemini-2.0-flash was retired (1 Jun 2026)
 // and returns 404 "no longer available", which used to kill every run
 // at Manager planning — see the fallback in completeJsonWithImages below.
+// gemini-3.8-flash can also return 503 "high demand" / 429 when overloaded
+// (seen live 9 Dec 2026: 3 tries within 1 second, all 503, no steps, no
+// report). That is treated the same as a retired model for fallback:
+// retry with gemini-3.6-flash, and if the fallback is also overloaded,
+// wait ~10 seconds and retry the fallback once more before failing.
 //
 // MOCK_AI=1 is a LOCAL-TEST-ONLY stub: it returns deterministic canned
 // outputs so the pipeline can be tested end-to-end without a real key.
@@ -20,6 +25,19 @@ export const GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
 function isModelNotFoundError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /404|not found|no longer available|models\/.*is not (available|found)|not supported/i.test(msg);
+}
+
+// 503 Service Unavailable / 429 Too Many Requests: the model is
+// overloaded ("currently experiencing high demand"), usually temporary.
+// Unlike a 404 the model still exists, so this is a retryable overload,
+// not a permanent failure — fall back and, if needed, wait and retry.
+function isOverloadedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /503|429|service unavailable|too many requests|high demand|overloaded|rate.?limit/i.test(msg);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 export const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
 
@@ -157,14 +175,32 @@ export async function completeJsonWithImages<T>(
   try {
     text = await generateWith(GEMINI_MODEL);
   } catch (err) {
-    // Retired-model resilience: if the configured model is gone (404 /
-    // "no longer available"), retry once with the fallback model instead
-    // of failing the whole run at Manager planning.
-    if (GEMINI_MODEL !== GEMINI_FALLBACK_MODEL && isModelNotFoundError(err)) {
+    // Retired-model / overload resilience: if the configured model is gone
+    // (404 / "no longer available") or overloaded (503 / 429 "high demand"),
+    // retry once with the fallback model instead of failing the whole run
+    // at Manager planning. If the fallback is also overloaded (503/429),
+    // wait ~10 seconds and retry the fallback once more before failing —
+    // overload spikes are usually temporary, and a 10-second pause is far
+    // cheaper than losing the whole run.
+    const retryable = isModelNotFoundError(err) || isOverloadedError(err);
+    if (GEMINI_MODEL !== GEMINI_FALLBACK_MODEL && retryable) {
+      const reason = isOverloadedError(err) ? "overloaded" : "unavailable";
       console.warn(
-        `[gemini] Model ${GEMINI_MODEL} unavailable (${err instanceof Error ? err.message.slice(0, 200) : err}); falling back to ${GEMINI_FALLBACK_MODEL}. Update GEMINI_MODEL in Render → Environment.`,
+        `[gemini] Model ${GEMINI_MODEL} ${reason} (${err instanceof Error ? err.message.slice(0, 200) : err}); falling back to ${GEMINI_FALLBACK_MODEL}. Update GEMINI_MODEL in Render → Environment.`,
       );
-      text = await generateWith(GEMINI_FALLBACK_MODEL);
+      try {
+        text = await generateWith(GEMINI_FALLBACK_MODEL);
+      } catch (fallbackErr) {
+        if (isOverloadedError(fallbackErr)) {
+          console.warn(
+            `[gemini] Fallback ${GEMINI_FALLBACK_MODEL} also overloaded (${fallbackErr instanceof Error ? fallbackErr.message.slice(0, 200) : fallbackErr}); waiting 10s and retrying the fallback once.`,
+          );
+          await sleep(10_000);
+          text = await generateWith(GEMINI_FALLBACK_MODEL);
+        } else {
+          throw fallbackErr;
+        }
+      }
     } else {
       throw err;
     }
