@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fileToBase64 } from "./attachments";
 import {
@@ -40,7 +40,6 @@ import {
   type AttachmentKind,
   type AttachmentPayload,
 } from "./attachments";
-import heroMinimal from "./assets/hero-minimal-3d.webp";
 import {
   createRecognizer,
   isSpeakingNow,
@@ -1088,7 +1087,7 @@ function FinalPanel({ run }: { run: RunView }) {
   return (
     <section className="hud-frame rise-in relative overflow-hidden rounded-[var(--radius)] border bg-[var(--surface)] shadow-[var(--shadow-pop)]" style={{ borderColor: "var(--accent)" }}>
       <div className="relative h-28 overflow-hidden sm:h-36" aria-hidden="true">
-        <img src={heroMinimal} alt="" className="hero-img-crisp h-full w-full object-cover" style={{ objectPosition: "50% 42%" }} />
+        <HeroArt3D className="hero-img-crisp hero-art-3d h-full w-full" />
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgb(from var(--bg) r g b / 0.12), var(--surface) 96%)" }} />
         <p className="font-telemetry absolute bottom-2 left-5 text-[10px] font-semibold tracking-[0.3em]" style={{ color: "var(--accent-2)" }}>
           ORCHESTRA OUTPUT // DECK 01
@@ -1267,6 +1266,99 @@ function SiteBackdrop3D() {
         </g>
       </svg>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Landing hero 3D artwork — THEME-AWARE vector scene (v32 fix).
+//
+// This replaces the old raster `hero-minimal-3d.webp`. That file was a
+// baked-in emerald/green render (dark green-black background, mint-green
+// glass cube, diamond and rings), so its pixels could never change when a
+// theme was applied — the rest of the page re-skinned, the hero stayed
+// Emerald Dark green on every theme. This scene is inline SVG drawn
+// entirely from the active theme's CSS variables (--bg, --surface,
+// --surface-2, --accent, --accent-2), which Settings re-points live on
+// <html>, so the cube, diamond, rings, glow and background all recolour
+// instantly with every one of the 8 themes, and stay crisp at 4K because
+// they are vectors, not a stretched photo. Gradient ids are per-instance
+// (useId) because the artwork is used three times on one page.
+// ---------------------------------------------------------------------------
+function HeroArt3D({
+  className,
+  style,
+  ariaHidden = true,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+  ariaHidden?: boolean;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const bgId = `hero-bg-${uid}`;
+  const glowId = `hero-glow-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 640 420"
+      preserveAspectRatio="xMidYMid slice"
+      className={className}
+      style={style}
+      aria-hidden={ariaHidden}
+      role="presentation"
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" style={{ stopColor: "var(--surface-2)" }} />
+          <stop offset="55%" style={{ stopColor: "var(--surface)" }} />
+          <stop offset="100%" style={{ stopColor: "var(--bg)" }} />
+        </linearGradient>
+        <radialGradient id={glowId} cx="0.4" cy="0.55" r="0.55">
+          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.38 }} />
+          <stop offset="100%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0 }} />
+        </radialGradient>
+      </defs>
+      <rect width="640" height="420" fill={`url(#${bgId})`} />
+      <rect width="640" height="420" fill={`url(#${glowId})`} />
+      {/* Connector lines + dots: cube -> rings -> diamond */}
+      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.55" fill="none">
+        <path d="M380 240 L420 252" />
+        <path d="M420 252 L510 165" />
+        <path d="M420 252 L500 318" />
+      </g>
+      <g fill="var(--accent-2)">
+        <circle cx="400" cy="246" r="4" />
+        <circle cx="465" cy="208" r="3" opacity="0.7" />
+        <circle cx="460" cy="285" r="3" opacity="0.7" />
+      </g>
+      {/* Glass cube */}
+      <g stroke="var(--accent-2)" strokeWidth="2" strokeLinejoin="round">
+        <polygon points="250,120 380,180 250,240 120,180" fill="var(--accent-2)" fillOpacity="0.22" />
+        <polygon points="120,180 250,240 250,360 120,300" fill="var(--accent)" fillOpacity="0.12" />
+        <polygon points="380,180 250,240 250,360 380,300" fill="var(--accent)" fillOpacity="0.28" />
+      </g>
+      <path d="M250 240 L250 360" stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.6" />
+      <g fill="var(--accent-2)">
+        <circle cx="300" cy="282" r="6" opacity="0.85" />
+        <circle cx="330" cy="262" r="4" opacity="0.6" />
+      </g>
+      {/* Diamond */}
+      <g stroke="var(--accent-2)" strokeWidth="2" strokeLinejoin="round">
+        <polygon points="510,50 565,105 510,165 455,105" fill="var(--accent)" fillOpacity="0.3" />
+      </g>
+      <g stroke="var(--accent-2)" strokeWidth="1" opacity="0.7">
+        <path d="M510 50 L510 165" />
+        <path d="M455 105 L565 105" />
+        <path d="M510 50 L455 105" />
+        <path d="M510 50 L565 105" />
+      </g>
+      <polygon points="510,50 565,105 510,105 455,105" fill="var(--accent-2)" fillOpacity="0.35" />
+      {/* Rings */}
+      <g fill="none" stroke="var(--accent-2)" strokeWidth="2.5">
+        <ellipse cx="420" cy="252" rx="62" ry="18" />
+        <ellipse cx="500" cy="320" rx="78" ry="22" />
+      </g>
+      <ellipse cx="420" cy="252" rx="62" ry="18" fill="var(--accent)" fillOpacity="0.08" />
+      <ellipse cx="500" cy="320" rx="78" ry="22" fill="var(--accent)" fillOpacity="0.08" />
+    </svg>
   );
 }
 
@@ -3462,11 +3554,8 @@ export function App() {
                 className="hero-frame-3d relative overflow-hidden rounded-[18px] border shadow-[var(--shadow-pop)]"
                 style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.4)" }}
               >
-                <img
-                  src={heroMinimal}
-                  alt=""
-                  className="hero-img-crisp block aspect-[3/2] w-full object-cover"
-                  style={{ objectPosition: "50% 46%" }}
+                <HeroArt3D
+                  className="hero-img-crisp hero-art-3d block aspect-[3/2] w-full"
                 />
                 <span className="font-telemetry absolute left-3 top-3 rounded-full border px-2.5 py-1 text-[9px] font-semibold tracking-[0.22em]" style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.45)", color: "var(--accent-2)", background: "rgb(from var(--bg) r g b / 0.6)" }}>
                   ONE TASK IN
@@ -4319,7 +4408,7 @@ export function App() {
 
         {view === "orchestra" && activeRunId == null && !running && (
           <div className="relative mt-8 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] shadow-[var(--shadow-panel)]">
-            <img src={heroMinimal} alt="" aria-hidden="true" className="hero-img-crisp absolute inset-0 h-full w-full object-cover opacity-40" style={{ objectPosition: "50% 42%" }} />
+            <HeroArt3D className="hero-img-crisp hero-art-3d absolute inset-0 h-full w-full opacity-40" />
             <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgb(from var(--bg) r g b / 0.55), rgb(from var(--bg) r g b / 0.88))" }} aria-hidden="true" />
             <div className="relative px-4 py-9 text-center">
               <span className="flex justify-center">

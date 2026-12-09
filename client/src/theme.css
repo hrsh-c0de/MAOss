@@ -337,6 +337,21 @@ button:focus-visible, a:focus-visible {
   transform: translateZ(0);
 }
 
+/* Theme-aware hero artwork (v32): the cube / diamond / rings are inline
+   SVG painted from --accent / --accent-2 / --bg / --surface, so they
+   recolour the moment a theme re-points those tokens. The transition
+   makes the colour change visible as a smooth morph, not a jump. */
+.hero-art-3d {
+  display: block;
+}
+.hero-art-3d polygon,
+.hero-art-3d ellipse,
+.hero-art-3d circle,
+.hero-art-3d path,
+.hero-art-3d rect {
+  transition: fill 0.45s ease, stroke 0.45s ease, stop-color 0.45s ease;
+}
+
 /* Scan sweep across the hero artwork. */
 @keyframes scan-x {
   0% { transform: translateX(-30%) skewX(-12deg); opacity: 0; }
