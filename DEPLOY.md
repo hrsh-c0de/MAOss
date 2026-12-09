@@ -1,6 +1,6 @@
 # Deploy Multi-Agent Orchestra v30 to Render — exact steps
 
-This folder is the standalone v30 build. It is **not deployed or live
+This folder is the standalone v36 build. It is **not deployed or live
 yet** — the steps below are what makes it live. Do them in order.
 
 ## What you need first (Harsh does these)
@@ -97,7 +97,7 @@ not your GitHub password.)
 4. If every run fails at the Manager step with a key error, the
    `GEMINI_API_KEY` in Render → Environment is missing or wrong — fix it
    there and redeploy (Manual Deploy → Deploy latest commit).
-5. Sign-in is email OTP (v30): the login pop-up asks for name + email
+5. Sign-in is email OTP (v36): the login pop-up asks for name + email
    only. A 6-digit code is emailed privately to that email via Resend —
    it is never shown on screen. New users see the login pop-up;
    returning users go straight in. If no Resend key is set, no code can

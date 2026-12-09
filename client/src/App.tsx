@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fileToBase64 } from "./attachments";
 import { HERO_GREEN_3D } from "./heroGreen3d";
@@ -17,6 +17,7 @@ Mic,
 MicOff,
 Play,
 Plus,
+Printer,
 RotateCcw,
 Search,
 Square,
@@ -59,9 +60,8 @@ const FIELDS = {
     contextText: { name: "contextText" },
     attachment: { textContent: { name: "attachmentText" } },
   },
-  updateAccountName: { name: { name: "name" } },
-  verifyOtp: { name: { name: "name" }, code: { name: "code" } },
-  requestOtp: { identifier: { name: "identifier" } },
+  // v36: no OTP — the details form below just saves name + email locally.
+  saveDetails: { name: { name: "name" }, identifier: { name: "identifier" } },
 } as const;
 const SafeAreaTopScrim = (_props: { backgroundColor?: string }) => null;
 
@@ -1065,6 +1065,81 @@ function buildReportMarkdown(run: RunView): string {
   return lines.join("\n");
 }
 
+// v36 — structured report body: a section body is rendered as real
+// structure, never as one unformatted text dump. Bullet lines
+// ("- ", "• ", "1. ") become lists, short "Label: value" lines become
+// definition rows, the rest become short paragraphs. **bold** works inline.
+function renderInline(text: string, keyPrefix: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={`${keyPrefix}-${i}`}>{part.slice(2, -2)}</strong>;
+    }
+    return <Fragment key={`${keyPrefix}-${i}`}>{part}</Fragment>;
+  });
+}
+
+function ReportBody({ body }: { body: string }) {
+  const lines = body.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+  const blocks: ReactNode[] = [];
+  let bulletGroup: string[] = [];
+  let numberedGroup: string[] = [];
+  const flush = (key: string) => {
+    if (bulletGroup.length > 0) {
+      blocks.push(
+        <ul key={key} className="mt-2 list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed text-[var(--dim)]">
+          {bulletGroup.map((b, i) => (
+            <li key={i}>{renderInline(b, `${key}-b${i}`)}</li>
+          ))}
+        </ul>,
+      );
+      bulletGroup = [];
+    }
+    if (numberedGroup.length > 0) {
+      blocks.push(
+        <ol key={`${key}-n`} className="mt-2 list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed text-[var(--dim)]">
+          {numberedGroup.map((b, i) => (
+            <li key={i}>{renderInline(b, `${key}-n${i}`)}</li>
+          ))}
+        </ol>,
+      );
+      numberedGroup = [];
+    }
+  };
+  lines.forEach((line, idx) => {
+    const bullet = /^(?:[-•*]\s+)(.+)$/.exec(line);
+    const numbered = /^(\d+)\.\s+(.+)$/.exec(line);
+    if (bullet) {
+      flush(`f${idx}`);
+      bulletGroup.push(bullet[1] ?? line);
+      return;
+    }
+    if (numbered && Number(numbered[1]) <= 20) {
+      flush(`f${idx}`);
+      numberedGroup.push(numbered[2] ?? line);
+      return;
+    }
+    flush(`f${idx}`);
+    // Short "Label: value" lines read better as a labelled row.
+    const labelled = /^([^:]{2,40}):\s+(.{10,})$/.exec(line);
+    if (labelled) {
+      blocks.push(
+        <p key={idx} className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[var(--dim)]">
+          <strong className="text-[var(--text)]">{labelled[1]}: </strong>
+          {renderInline(labelled[2] ?? "", `l${idx}`)}
+        </p>,
+      );
+      return;
+    }
+    blocks.push(
+      <p key={idx} className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[var(--dim)]">
+        {renderInline(line, `p${idx}`)}
+      </p>,
+    );
+  });
+  flush("end");
+  return <div>{blocks}</div>;
+}
+
 function FinalPanel({ run }: { run: RunView }) {
   const f = run.final ?? {};
   const [copied, setCopied] = useState(false);
@@ -1100,24 +1175,73 @@ function FinalPanel({ run }: { run: RunView }) {
       </p>
       <h2 className="mt-2.5 text-3xl font-extrabold leading-tight tracking-tight">{str(f.title)}</h2>
       <p className="mt-2.5 max-w-3xl text-base leading-relaxed">{str(f.summary)}</p>
+      {/* v36 — report meta strip: task, source file, run and status, at a glance. */}
+      <dl className="mt-4 grid gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <dt className="font-telemetry text-[10px] font-semibold tracking-widest text-[var(--dim)]">TASK</dt>
+          <dd className="mt-0.5 font-semibold leading-snug">{run.taskText}</dd>
+        </div>
+        <div>
+          <dt className="font-telemetry text-[10px] font-semibold tracking-widest text-[var(--dim)]">ATTACHED FILE</dt>
+          <dd className="mt-0.5 font-semibold leading-snug">{run.attachment ? `${run.attachment.name} (${run.attachment.kind})` : "None"}</dd>
+        </div>
+        <div>
+          <dt className="font-telemetry text-[10px] font-semibold tracking-widest text-[var(--dim)]">RUN</dt>
+          <dd className="mt-0.5 font-semibold leading-snug">#{run.id} · {run.status} · {run.steps.filter((st) => st.status === "passed").length}/{run.steps.length} steps passed</dd>
+        </div>
+        <div>
+          <dt className="font-telemetry text-[10px] font-semibold tracking-widest text-[var(--dim)]">PRODUCED</dt>
+          <dd className="mt-0.5 font-semibold leading-snug">{formatDate(run.createdAt)} · {formatDuration(run.durationMs)}</dd>
+        </div>
+      </dl>
+      {arr(f.sections).length > 1 && (
+        <nav aria-label="Report contents" className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] p-4">
+          <p className="font-telemetry text-[10px] font-semibold tracking-widest text-[var(--dim)]">IN THIS REPORT</p>
+          <ol className="mt-2 space-y-1">
+            {arr(f.sections).map((sec, i) => (
+              <li key={i} className="text-sm">
+                <a href={`#report-section-${i + 1}`} className="font-semibold underline decoration-dotted underline-offset-2" style={{ color: "var(--accent-2)" }}>
+                  {i + 1}. {str(rec(sec).heading)}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
 
       {arr(f.highlights).length > 0 && (
         <div className="mt-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] p-4">
-          <BulletList items={f.highlights} />
+          <h3 className="font-telemetry text-[11px] font-semibold tracking-widest text-[var(--dim)]">KEY TAKEAWAYS</h3>
+          <ol className="mt-2 space-y-1.5">
+            {arr(f.highlights).map((h, i) => (
+              <li key={i} className="flex gap-2.5 text-[15px] leading-relaxed">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>{i + 1}</span>
+                <span>{renderInline(str(h), `hl${i}`)}</span>
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 
       {charts.length > 0 && (
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          {charts.map((c) => (
-            <ChartCard key={c.title} chart={c} />
-          ))}
-        </div>
+        <>
+          <h3 className="font-telemetry mt-5 text-[11px] font-semibold tracking-widest text-[var(--dim)]">CHARTS</h3>
+          <div className="mt-2 grid gap-3 lg:grid-cols-2">
+            {charts.map((c) => (
+              <ChartCard key={c.title} chart={c} />
+            ))}
+          </div>
+        </>
       )}
 
-      <div className="mt-4">
-        <FiguresGrid figures={f.figures} />
-      </div>
+      {arr(f.figures).length > 0 && (
+        <>
+          <h3 className="font-telemetry mt-5 text-[11px] font-semibold tracking-widest text-[var(--dim)]">KEY FIGURES</h3>
+          <div className="mt-2">
+            <FiguresGrid figures={f.figures} />
+          </div>
+        </>
+      )}
 
       <div className="mt-4 space-y-3">
         {arr(f.tables).map((t, i) => (
@@ -1125,16 +1249,17 @@ function FinalPanel({ run }: { run: RunView }) {
         ))}
       </div>
 
-      <div className="mt-5 space-y-4">
+      <div className="mt-5 space-y-6">
         {arr(f.sections).map((s, i) => {
           const section = rec(s);
           return (
-            <div key={i}>
-              <h3 className="text-lg font-bold tracking-tight">{str(section.heading)}</h3>
-              <p className="mt-1.5 max-w-3xl whitespace-pre-line text-[15px] leading-relaxed text-[var(--dim)]">
-                {str(section.body)}
-              </p>
-            </div>
+            <section key={i} id={`report-section-${i + 1}`} className="scroll-mt-24 border-t border-[var(--border)] pt-4 first:border-t-0 first:pt-0">
+              <h3 className="text-lg font-bold tracking-tight">
+                <span className="mr-2 font-telemetry text-sm" style={{ color: "var(--accent)" }}>{String(i + 1).padStart(2, "0")}</span>
+                {str(section.heading)}
+              </h3>
+              <ReportBody body={str(section.body)} />
+            </section>
           );
         })}
       </div>
@@ -1188,6 +1313,13 @@ function FinalPanel({ run }: { run: RunView }) {
           style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
         >
           <Download size={15} /> Download report (.md)
+        </button>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="flex items-center gap-2 rounded-full border border-[var(--border)] px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-2)]"
+        >
+          <Printer size={15} /> Print / Save as PDF
         </button>
         <button
           type="button"
@@ -1555,6 +1687,8 @@ export function App() {
   const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
+  // v36 — upload progress for large files (0–100), shown in the composer.
+  const [attachmentProgress, setAttachmentProgress] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [editingDataset, setEditingDataset] = useState(false);
   const [showAttachmentText, setShowAttachmentText] = useState(false);
@@ -1727,257 +1861,54 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ---- Accounts & sessions: name + email + an emailed code ----
-  // The login asks only for the user's name and email address — no phone
-  // number, no password. The account itself is saved in the workspace
-  // database (server actions requestOtp / verifyOtp), so the same email
-  // address signs back in on any visit. This browser keeps only the
-  // session token and a cached copy of the profile for instant display;
-  // the token is checked against the server on load.
+  // ---- Your details: name + email, saved locally (v36) ----
+  // v36: the OTP login page is REMOVED. There is no 6-digit code, no
+  // phone, no password and no Log in / Register tabs. On first open the
+  // site shows a simple form asking only for name and email (Gmail) to
+  // save the visitor's details. They are stored ONLY in this browser's
+  // local storage, remembered for 30 days, and nothing is sent anywhere
+  // — no code is emailed, no verification is required. Returning
+  // visitors go straight into the workspace; the form never shows again
+  // until the 30 days are up or the details are cleared in Settings.
+  const PROFILE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
   type Profile = {
     name: string | null;
     identifier: string;
-    kind: "email" | "phone";
+    kind: "email";
+    savedAt: number;
   };
-  const [token, setToken] = useState<string | null>(() => {
+  function loadSavedProfile(): Profile | null {
     try {
-      return localStorage.getItem("mao.token");
+      const raw = localStorage.getItem("mao.profile");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<Profile>;
+      if (typeof parsed.identifier !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parsed.identifier)) return null;
+      if (typeof parsed.savedAt !== "number" || Date.now() - parsed.savedAt > PROFILE_TTL_MS) return null;
+      return {
+        name: typeof parsed.name === "string" ? parsed.name : null,
+        identifier: parsed.identifier,
+        kind: "email",
+        savedAt: parsed.savedAt,
+      };
     } catch {
       return null;
     }
-  });
-  const [profile, setProfile] = useState<Profile | null>(() => {
-    try {
-      const raw = localStorage.getItem("mao.profile");
-      if (raw) {
-        const p = JSON.parse(raw) as Partial<Profile>;
-        if (typeof p.identifier === "string" && (p.kind === "email" || p.kind === "phone")) {
-          return {
-            name: typeof p.name === "string" ? p.name : null,
-            identifier: p.identifier,
-            kind: p.kind,
-          };
-        }
-      }
-    } catch {
-      // No cached profile.
-    }
-    return null;
-  });
-  const sessionQuery = useQuery({
-    queryKey: ["session", token],
-    queryFn: async () => api.getSession({ token: token ?? "" }),
-    enabled: !!token,
-  });
-  useEffect(() => {
-    if (!token || !sessionQuery.data) return;
-    if (sessionQuery.data.account) {
-      setProfile(sessionQuery.data.account);
-      try {
-        localStorage.setItem("mao.profile", JSON.stringify(sessionQuery.data.account));
-      } catch {
-        // Cache is best-effort.
-      }
-    } else {
-      // The saved token is unknown or expired — drop it.
-      try {
-        localStorage.removeItem("mao.token");
-        localStorage.removeItem("mao.profile");
-      } catch {
-        // Nothing to clear.
-      }
-      setToken(null);
-      setProfile(null);
-    }
-  }, [sessionQuery.data, token]);
-
+  }
+  const [profile, setProfile] = useState<Profile | null>(() => loadSavedProfile());
   const [authOpen, setAuthOpen] = useState(false);
-  const [authStep, setAuthStep] = useState<"details" | "code">("details");
-  // The login is email-only: name + email address, and the verification
-  // code goes privately to that email. There is no phone option.
-  const authKind = "email" as const;
   const [authName, setAuthName] = useState("");
   const [authIdentifier, setAuthIdentifier] = useState("");
-  const [authCode, setAuthCode] = useState("");
-  // Set once a real code has been delivered, so the code step can say
-  // where it went ("Code sent to your email"). The code itself is never
-  // sent to this client — it only exists in the user's inbox / messages.
-  const [otpNotice, setOtpNotice] = useState<string | null>(null);
-  // Live delivery state while a code is being sent: this screen polls
-  // getOtpDelivery so the code step shows "sending…", then the true
-  // "sent" channel — or the real failure reason — instead of assuming
-  // the code arrived.
-  const [otpDelivery, setOtpDelivery] = useState<{
-    status: "sending" | "sent" | "failed";
-    channel: string | null;
-    note: string | null;
-  } | null>(null);
-  const otpPollRef = useRef(0);
-  const [otpRound, setOtpRound] = useState(0);
-  useEffect(() => {
-    if (!otpDelivery || otpDelivery.status !== "sending") return;
-    const pollId = ++otpPollRef.current;
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (otpPollRef.current !== pollId) {
-        clearInterval(timer);
-        return;
-      }
-      if (tries > 70) {
-        // Never stop polling in silence: if no delivery report has
-        // arrived after ~4½ minutes, say so on the code step itself —
-        // the user must always end up with a real status (sent, or the
-        // reason it wasn't), never a "delivering…" line that quietly
-        // gives up while no code and no error ever appear.
-        clearInterval(timer);
-        setOtpDelivery({
-          status: "failed",
-          channel: null,
-          note: `Delivery was never confirmed — the email to ${authIdentifier.trim()} can't be confirmed as sent. On this server codes are sent by Resend; check that RESEND_API_KEY and OTP_EMAIL_FROM are set in Render → Environment, then resend.`,
-        });
-        return;
-      }
-      void (async () => {
-        try {
-          const d = await api.getOtpDelivery({
-            identifier: authIdentifier.trim(),
-            kind: authKind,
-          });
-          if (otpPollRef.current !== pollId) return;
-          if (d.status === "sent" || d.status === "failed") {
-            clearInterval(timer);
-            setOtpDelivery({ status: d.status, channel: d.channel, note: d.note });
-          }
-        } catch {
-          // A missed poll is not a delivery failure — keep trying.
-        }
-      })();
-    }, 4000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [otpDelivery?.status, otpRound, authIdentifier, authKind]);
   const [authError, setAuthError] = useState<string | null>(null);
-  // Not an error: shown only when every code-delivery route is unavailable
-  // (no provider on the server and the assistant could not be dispatched).
-  // Kept separate from authError so the login page never greets the user
-  // with a red failure for something that isn't their mistake — and the
-  // dialog offers a plain way to carry on without signing in, since
-  // nothing in the app requires an account.
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-  // Resend wait: after a code is sent, Resend stays disabled for a short
-  // countdown so codes can't be spammed; the button shows the seconds
-  // left and re-enables itself.
-  const [resendLeft, setResendLeft] = useState(0);
-  useEffect(() => {
-    if (resendLeft <= 0) return;
-    const t = setTimeout(() => setResendLeft((s) => Math.max(0, s - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [resendLeft]);
-  // A failed delivery must never leave Resend locked behind the countdown:
-  // the moment the delivery report says the code couldn't be sent, the
-  // wait is cancelled so the user can retry (or switch method) at once.
-  useEffect(() => {
-    if (otpDelivery?.status === "failed") setResendLeft(0);
-  }, [otpDelivery?.status]);
-
-  const requestOtpMut = useMutation({
-    mutationFn: async () =>
-      await api.requestOtp({ identifier: authIdentifier.trim(), kind: authKind }),
-    onSuccess: (data) => {
-      if (data.delivery === "not_configured") {
-        // Every delivery route is unavailable (no provider key on the
-        // server and the assistant could not be dispatched): the code was
-        // invalidated, so stay on the details step and explain it as a
-        // calm notice — not a red error — with a clear way to carry on
-        // without signing in. Nothing in the app needs an account.
-        setOtpNotice(null);
-        setOtpDelivery(null);
-        setAuthError(null);
-        setAuthNotice(
-          "Sign-in codes couldn't be sent from this workspace just now — no delivery route is available on the server, so no code was sent. Everything in the app works without an account: tap “Continue without signing in” below, and try signing in again in a little while.",
-        );
-        return;
-      }
-      if (data.delivery === "agent") {
-        // Standalone servers never return "agent" (no Muse assistant on
-        // Render); treat it like a sent code so the user is not stranded.
-        setOtpDelivery(null);
-        setOtpNotice(
-          `Verification code sent to ${authIdentifier.trim()} — enter it below. It expires in ${data.expiresInMinutes} minutes.`,
-        );
-        setAuthCode("");
-        setAuthStep("code");
-        setAuthError(null);
-        setAuthNotice(null);
-        setResendLeft(30);
-        return;
-      }
-      setOtpDelivery(null);
-      setOtpNotice(
-        `Verification code sent to ${authIdentifier.trim()} — enter it below. It expires in ${data.expiresInMinutes} minutes.`,
-      );
-      setAuthCode("");
-      setAuthStep("code");
-      setAuthError(null);
-      setAuthNotice(null);
-      setResendLeft(30);
-    },
-    onError: (error) => setAuthError(error.message),
-  });
-  const verifyOtpMut = useMutation({
-    mutationFn: async () =>
-      await api.verifyOtp({
-        identifier: authIdentifier.trim(),
-        kind: authKind,
-        code: authCode.trim(),
-        name: authName.trim() || null,
-      }),
-    onSuccess: (data) => {
-      try {
-        localStorage.setItem("mao.token", data.token);
-        localStorage.setItem("mao.profile", JSON.stringify(data.account));
-      } catch {
-        // Session still applies until the page is closed.
-      }
-      setToken(data.token);
-      setProfile(data.account);
-      setAuthOpen(false);
-      setAuthError(null);
-      setAuthNotice(null);
-      setOtpNotice(null);
-      setOtpDelivery(null);
-      setAuthCode("");
-    },
-    onError: (error) => setAuthError(error.message),
-  });
-  const signOutMut = useMutation({
-    mutationFn: async (t: string) => await api.signOutAccount({ token: t }),
-  });
 
   function openAuth() {
-    setAuthStep("details");
     setAuthError(null);
-    setAuthNotice(null);
-    setAuthCode("");
-    setOtpNotice(null);
-    setOtpDelivery(null);
-    setResendLeft(0);
+    setAuthName(profile?.name ?? "");
+    setAuthIdentifier(profile?.identifier ?? "");
     setAuthOpen(true);
   }
-  // The code step must never trap the user: Go back always returns to the
-  // name + email step, so a wrong address can be fixed and a fresh code
-  // requested.
-  function backToDetails() {
-    setAuthStep("details");
-    setOtpNotice(null);
-    setOtpDelivery(null);
-    setAuthCode("");
-    setAuthError(null);
-    setAuthNotice(null);
-    setResendLeft(0);
-  }
-  function sendCode() {
+  // Save the visitor's name + email locally and let them straight in.
+  // No code is sent, nothing is verified, nothing leaves this browser.
+  function saveDetails() {
     if (!authName.trim()) {
       setAuthError("Enter your name.");
       return;
@@ -1986,49 +1917,52 @@ export function App() {
       setAuthError("Enter a valid email address.");
       return;
     }
+    const saved: Profile = {
+      name: authName.trim(),
+      identifier: authIdentifier.trim(),
+      kind: "email",
+      savedAt: Date.now(),
+    };
+    try {
+      localStorage.setItem("mao.profile", JSON.stringify(saved));
+      localStorage.setItem("mao.displayName", saved.name ?? "");
+    } catch {
+      // Storage unavailable — the details still apply for this session.
+    }
+    setProfile(saved);
+    setAuthOpen(false);
     setAuthError(null);
-    setAuthNotice(null);
-    requestOtpMut.mutate();
   }
   function signOut() {
     setAccountMenuOpen(false);
-    if (token) signOutMut.mutate(token);
     try {
-      localStorage.removeItem("mao.token");
       localStorage.removeItem("mao.profile");
-      // Drop the old device-only account keys from the previous sign-in.
+      localStorage.removeItem("mao.displayName");
+      localStorage.removeItem("mao.token");
       localStorage.removeItem("mao.account");
       localStorage.removeItem("mao.session");
     } catch {
       // Nothing to clear.
     }
-    setToken(null);
     setProfile(null);
+    openAuth();
   }
 
-  // ---- Login pops up on startup ----
-  // When the app opens and nobody is signed in, the sign-in page comes up
-  // on its own. A saved login is checked against the server first: if the
-  // token is still valid the profile fills in and no popup is shown; if it
-  // has expired (or there is no token at all) the sign-in opens once. The
-  // ref keeps it to once per page load — closing the popup or signing out
-  // does not bring it back until the next visit.
+  // ---- Details form pops up on startup, only when not saved ----
+  // First visit (or after 30 days / after clearing details): show the
+  // simple name + email form once. Returning visitors with saved details
+  // go straight in — no form, no code, no waiting.
   const authAutoShownRef = useRef(false);
   useEffect(() => {
     if (authAutoShownRef.current) return;
     if (profile) {
-      // Signed in — no login popup needed on this load.
       authAutoShownRef.current = true;
-      return;
-    }
-    if (token && !sessionQuery.data && !sessionQuery.isError) {
-      // A saved login exists but the server check hasn't answered yet.
       return;
     }
     authAutoShownRef.current = true;
     openAuth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, token, sessionQuery.data, sessionQuery.isError]);
+  }, [profile]);
 
   // ---- Contact form (opens the visitor's own email app) ----
   const [contactName, setContactName] = useState("");
@@ -2062,6 +1996,10 @@ export function App() {
         image: { dataBase64: string; mimeType: string } | null;
         pageImages: { dataBase64: string; mimeType: string }[] | null;
         pdfBase64: string | null;
+        summary?: string | null;
+        chunks?: number;
+        totalRows?: number;
+        totalChars?: number;
       } | null;
     }) => api.planRun(args),
     // No onError message here: a lost response does NOT mean the call
@@ -2128,22 +2066,7 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.identifier, profile?.name]);
-  const updateNameMut = useMutation({
-    mutationFn: async (name: string) =>
-      await api.updateAccountName({ token: token ?? "", name }),
-    onSuccess: (data) => {
-      if (data.account) {
-        setProfile(data.account);
-        try {
-          localStorage.setItem("mao.profile", JSON.stringify(data.account));
-        } catch {
-          // Cache is best-effort.
-        }
-      }
-      setYourNameMsg("Saved — your name is updated on your account.");
-    },
-    onError: (e) => setYourNameMsg(e instanceof Error ? e.message : String(e)),
-  });
+  // ---- Settings: your name (saved on this device, v36) ----
   function saveYourName() {
     const name = yourName.trim();
     if (!name) {
@@ -2151,16 +2074,17 @@ export function App() {
       return;
     }
     setYourNameMsg(null);
-    if (token) {
-      updateNameMut.mutate(name);
-    } else {
-      try {
-        localStorage.setItem("mao.displayName", name);
-      } catch {
-        // Device storage unavailable — the name still shows this session.
+    try {
+      localStorage.setItem("mao.displayName", name);
+      if (profile) {
+        const updated: Profile = { ...profile, name, savedAt: Date.now() };
+        localStorage.setItem("mao.profile", JSON.stringify(updated));
+        setProfile(updated);
       }
-      setYourNameMsg("Saved on this device — sign in to save it to your account.");
+    } catch {
+      // Device storage unavailable — the name still shows this session.
     }
+    setYourNameMsg("Saved on this device.");
   }
 
   // ---- Danger zone: delete the whole workspace's data ----
@@ -2257,16 +2181,23 @@ export function App() {
 
   async function onAttachFile(file: File) {
     setReadingFile(true);
+    setAttachmentProgress(0);
     setAttachmentError(null);
     try {
-      const payload = await readAttachmentFile(file);
+      // v36: large files stream in chunks with a real progress bar —
+      // no file is rejected for being big any more.
+      const payload = await readAttachmentFile(file, (done, total) => {
+        setAttachmentProgress(total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0);
+      });
       setAttachmentState(
         payload,
         payload.kind === "image" || payload.kind === "pdf"
           ? URL.createObjectURL(file)
           : null,
       );
-      if (payload.kind === "pdf") {
+      // v36: only base64-encode the PDF for preview when it is small —
+      // a 50 MB PDF must not be held whole in memory just for a preview.
+      if (payload.kind === "pdf" && file.size <= 8 * 1024 * 1024) {
         const encoded = await fileToBase64(file);
         setPdfBase64(encoded.dataBase64);
       }
@@ -2277,6 +2208,7 @@ export function App() {
       );
     }
     setReadingFile(false);
+    setAttachmentProgress(null);
   }
 
   async function refetchRun(runId: number): Promise<RunView | null> {
@@ -2542,6 +2474,10 @@ export function App() {
               image: attachment.image,
               pageImages: attachment.pageImages,
               pdfBase64: attachment.kind === "pdf" ? pdfBase64 : null,
+              summary: attachment.summary,
+              chunks: attachment.chunks,
+              totalRows: attachment.totalRows,
+              totalChars: attachment.totalChars,
             }
           : null,
       });
@@ -3346,7 +3282,7 @@ export function App() {
                       className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-[var(--surface-2)]"
                       onClick={signOut}
                     >
-                      <LogOut size={15} /> Sign out
+                      <LogOut size={15} /> Clear my details
                     </button>
                   </div>
                 </>
@@ -3394,7 +3330,7 @@ export function App() {
                 onClick={() => openAuth()}
                 className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm font-bold transition-colors hover:border-[var(--accent)]"
               >
-                Log in
+                Save my details
               </button>
             </div>
           )}
@@ -3955,7 +3891,11 @@ export function App() {
               ) : (
                 <Plus size={14} />
               )}
-              {readingFile ? "Reading file…" : "Attach files or notes"}
+              {readingFile
+                ? attachmentProgress != null
+                  ? `Reading file… ${attachmentProgress}%`
+                  : "Reading file…"
+                : "Attach files or notes"}
             </button>
             <span className="text-[12px] text-[var(--dim)]">
               CSV, Excel (.xlsx), PDF, Word (.docx), text files or an image — or drop a file anywhere on this panel
@@ -4698,7 +4638,7 @@ export function App() {
               <input
                 id="settings-your-name"
                 type="text"
-                {...FIELDS.updateAccountName.name}
+                {...FIELDS.saveDetails.name}
                 autoComplete="name"
                 value={yourName}
                 onChange={(e) => {
@@ -4711,18 +4651,17 @@ export function App() {
               <button
                 type="button"
                 onClick={saveYourName}
-                disabled={updateNameMut.isPending}
                 className="btn-3d rounded-full px-5 py-2.5 text-sm font-bold disabled:opacity-60"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                {updateNameMut.isPending ? "Saving…" : "Save Changes"}
+Save Changes
               </button>
             </div>
             {yourNameMsg && <p className="mt-2 text-[13px] text-[var(--dim)]">{yourNameMsg}</p>}
             <p className="mt-1.5 text-[12px] text-[var(--dim)]">
               {profile
                 ? `Shown on your account — ${profile.identifier}.`
-                : "Sign in to save your name to your account — until then it's kept on this device."}
+                : "Your name is saved on this device with your email — no sign-in needed."}
             </p>
             <label htmlFor="workspace-name" className="mt-5 block text-sm font-bold">
               Workspace name
@@ -4783,7 +4722,7 @@ export function App() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-bold">{profile.name ?? profile.identifier}</span>
                   <span className="block truncate text-sm text-[var(--dim)]">
-                    {profile.name ? `${profile.identifier} · ` : ""}signed in with a one-time code — this login is saved for next time
+                    {profile.name ? `${profile.identifier} · ` : ""}details saved on this device — remembered for 30 days, no code sent
                   </span>
                 </span>
                 <button
@@ -4791,15 +4730,15 @@ export function App() {
                   onClick={signOut}
                   className="flex items-center gap-2 rounded-full border border-[var(--border)] px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-2)]"
                 >
-                  <LogOut size={14} /> Sign out
+                  <LogOut size={14} /> Clear my details
                 </button>
               </div>
             ) : (
               <div className="mt-3.5 flex flex-wrap items-center gap-3">
                 <p className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--dim)]">
-                  You're not logged in. Log in with your name and email address and
-                  the verification code sent to that email — the login is saved so
-                  you go straight in on your next visit.
+                  Your details aren't saved yet. Enter your name and email address —
+                  they're saved only in this browser for 30 days, no code is sent,
+                  and you go straight in on your next visit.
                 </p>
                 <button
                   type="button"
@@ -4807,7 +4746,7 @@ export function App() {
                   className="btn-3d rounded-full px-5 py-2.5 text-sm font-bold"
                   style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
                 >
-                  Log in
+                  Save my details
                 </button>
               </div>
             )}
@@ -5013,7 +4952,7 @@ export function App() {
               },
               {
                 q: "Which files can I attach?",
-                a: "CSV datasets and Excel .xlsx spreadsheets (the first sheet becomes a dataset the Data Agent computes statistics from), other text files (read directly), PDFs and Word .docx documents (their text is extracted), and images (the Manager studies the image and describes it for the other agents). Click Attach, or drag and drop the file onto the composer. Every example's built-in dataset can be downloaded as a CSV, viewed and edited before running.",
+                a: "CSV datasets and Excel .xlsx spreadsheets (the first sheet becomes a dataset the Data Agent computes statistics from), other text files (read directly), PDFs and Word .docx documents (their text is extracted), and images (the Manager studies the image and describes it for the other agents). Click Attach, or drag and drop the file onto the composer. Big files work too, no matter the size — large files are read in chunks with a progress bar, and the agents work from the chunked extract (header, sampled rows and whole-file statistics). Every example's built-in dataset can be downloaded as a CSV, viewed and edited before running.",
               },
               {
                 q: "A run stopped halfway. What do I do?",
@@ -5021,11 +4960,11 @@ export function App() {
               },
               {
                 q: "Where do my runs and files live?",
-                a: "Runs, steps, message logs and attachments are stored in this workspace's own database inside Muse. Your account (name plus email address) is stored in the same database so you can sign back in with an emailed verification code; your session token and settings stay in this browser. You can delete any run — or all of them — from the Tasks page or Settings.",
+                a: "Runs, steps, message logs and attachments are stored in this workspace's own database inside Muse. Your name and email address are saved only in this browser (for 30 days), and your settings stay in this browser too. You can delete any run — or all of them — from the Tasks page or Settings.",
               },
               {
                 q: "How do I sign in or create an account?",
-                a: "The login pops up when you open the site. Enter your name and your email address — a 6-digit verification code is sent privately to that email inbox, addressed to the exact address you entered and sent by the server's email provider (Resend). The log-in box shows the delivery happening and only says “delivered” once a send is confirmed; if the email can't be sent, it tells you why. Enter the code from your mail and you're in; the account is saved, so the same email logs you in on any later visit, and a saved login takes you straight in without the pop-up. There is no phone number and no password, and the code is never shown on this screen. If a code genuinely can't be delivered, the box says why instead of pretending — and offers “Continue without signing in”, since everything in the app works without an account.",
+                a: "There is no login page and no account to create. When you first open the site, a simple form asks only for your name and email address — enter them and you are straight into the workspace. Your details are saved only in this browser, remembered for 30 days, and no code is sent to your email and nothing needs verifying. There is no phone number and no password. Returning visitors go straight in; if you clear your details in Settings, the form shows again.",
               },
               {
                 q: "Can I trust the numbers in a report?",
@@ -5194,8 +5133,8 @@ export function App() {
                 b: "Everything between your device and Muse travels over encrypted HTTPS/TLS connections, so tasks, files and reports are protected while they move.",
               },
               {
-                t: "Password-free sign-in, saved for next time",
-                b: "You sign in with your name and email address and a 6-digit verification code — there is no password to store or leak, and no phone number is asked for. The code is delivered privately to your own email inbox and is never shown on the sign-in screen: when the server has an email provider configured (keys read from server environment variables, never hard-coded) the provider sends it, and otherwise no code can be sent at all — set RESEND_API_KEY and OTP_EMAIL_FROM in Render → Environment first. The sign-in box shows whether it truly went through; if the email can't be sent, the box says so instead of pretending. Your account (name plus email address) is saved in the workspace database so the same login works on your next visit; codes and session tokens are kept only as SHA-256 hashes, codes expire in 10 minutes, and signing out ends the session, not your runs.",
+                t: "No login, no code — details saved on your device",
+                b: "You enter your name and email address once, and they are saved only in this browser for 30 days — no code is sent to your email, nothing is verified, and there is no password to store or leak and no phone number is asked for. Clearing your details in Settings removes them from this browser.",
               },
               {
                 t: "Runs live in your private workspace",
@@ -5230,7 +5169,7 @@ export function App() {
           <h2 className="text-depth mt-1.5 text-3xl font-extrabold tracking-tight">Privacy</h2>
           <div className="mt-4 space-y-4 text-sm leading-relaxed text-[var(--dim)]">
             <p><strong className="text-[var(--text)]">What is stored.</strong> When you run a task, the workspace stores the task text, any context you add, the extracted text of attachments (and the image/PDF file itself, for preview), each agent's steps and outputs, the hand-off message log, and the final report. That is what lets you reopen, resume and download runs later.</p>
-            <p><strong className="text-[var(--text)]">Your account.</strong> When you log in, your name and your email address are stored in the workspace database so you can sign in again with an emailed verification code. Verification codes and session tokens are stored only as hashes; codes expire in 10 minutes. This browser keeps your session token and your settings (workspace name, theme, notification and voice preferences, reduce motion) in its local storage. Voice conversations run through your browser's own speech services and the same model the agents use — spoken messages are handled like typed ones.</p>
+            <p><strong className="text-[var(--text)]">Your account.</strong> When you enter them, your name and email address are saved only in this browser, remembered for 30 days — no code is sent and nothing is verified. This browser keeps your details and your settings (workspace name, theme, notification and voice preferences, reduce motion) in its local storage. Voice conversations run through your browser's own speech services and the same model the agents use — spoken messages are handled like typed ones.</p>
             <p><strong className="text-[var(--text)]">Web research.</strong> For tasks that need outside facts, the Research agent sends search queries — derived from your task text — to a web search service and cites what it finds. Don't put secrets in a task you ask it to research.</p>
             <p><strong className="text-[var(--text)]">No advertising, no sale of data.</strong> Nothing on this page tracks you for ads or sells information. There are no third-party analytics here.</p>
             <p><strong className="text-[var(--text)]">Your controls.</strong> Delete any run from the Tasks page or all runs from Settings; deletion removes the run's steps, messages and stored attachment. Signing out only ends the session on this device — it does not delete runs.</p>
@@ -5472,17 +5411,20 @@ export function App() {
         </div>
       )}
 
-      {/* ================= Log in (name + email, emailed verification code) ================= */}
+      {/* ================= Your details (v36 — name + email only) ================= */}
+      {/* No login page, no code, no phone, no password, no Log in / Register
+          tabs. A simple form saves the visitor's name and email locally
+          for 30 days; returning visitors go straight in. */}
       {authOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center px-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Log in"
+          aria-label="Your details"
         >
           <button
             type="button"
-            aria-label="Close log in"
+            aria-label="Close details form"
             className="absolute inset-0 bg-black/65"
             onClick={() => setAuthOpen(false)}
           />
@@ -5504,259 +5446,75 @@ export function App() {
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--pass)" }} aria-hidden="true" />
                 MULTI-AGENT ORCHESTRA
               </p>
-              <h2 className="mt-2 text-2xl font-extrabold tracking-tight">
-                {authStep === "code" ? "Check your email" : "Log in"}
-              </h2>
+              <h2 className="mt-2 text-2xl font-extrabold tracking-tight">Welcome</h2>
               <p className="mt-1 text-sm text-[var(--dim)]">
-                {authStep === "code"
-                  ? `Enter the 6-digit verification code we sent to ${authIdentifier.trim()}.`
-                  : "Enter your name and email address — we send a verification code to that email. Enter the code from your mail and you're in; your login is saved for next time."}
+                Enter your name and email address to save your details — then you&apos;re straight into the workspace. No code is sent, nothing to verify.
               </p>
             </div>
-
-            {authStep === "details" && (
-              <>
-                <form
-                  className="relative mt-5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    sendCode();
-                  }}
-                >
-                  <div>
-                    <label htmlFor="auth-name" className="block text-sm font-bold">Your name</label>
-                    <input
-                      id="auth-name"
-                      type="text"
-                      {...FIELDS.verifyOtp.name}
-                      autoComplete="name"
-                      value={authName}
-                      onChange={(e) => setAuthName(e.target.value)}
-                      placeholder="Enter your name"
-                      className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-                    />
-                  </div>
-                  <div className="mt-4">
-                    <label htmlFor="auth-identifier" className="block text-sm font-bold">
-                      Email address
-                    </label>
-                    <input
-                      id="auth-identifier"
-                      {...FIELDS.requestOtp.identifier}
-                      type="email"
-                      autoComplete="email"
-                      value={authIdentifier}
-                      onChange={(e) => setAuthIdentifier(e.target.value)}
-                      placeholder="Enter your email address"
-                      className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-                    />
-                  </div>
-                  {authError && (
-                    <p className="mt-2.5 flex items-center gap-1.5 text-[13px]" style={{ color: "var(--fail)" }}>
-                      <AlertTriangle size={14} /> {authError}
-                    </p>
-                  )}
-                  {authNotice && (
-                    <div
-                      className="mt-3 rounded-[12px] border px-4 py-3"
-                      style={{
-                        borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
-                        background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.14), rgb(from var(--accent) r g b / 0.08))",
-                      }}
-                    >
-                      <p className="text-[13px] leading-relaxed">{authNotice}</p>
-                      <button
-                        type="button"
-                        onClick={() => setAuthOpen(false)}
-                        className="btn-3d mt-3 w-full rounded-full px-5 py-2.5 text-[13px] font-extrabold"
-                        style={{
-                          background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
-                          color: "var(--accent-ink)",
-                        }}
-                      >
-                        Continue without signing in →
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={requestOtpMut.isPending}
-                    className="btn-3d mt-5 w-full rounded-full px-6 py-3 text-[15px] font-extrabold disabled:opacity-60"
-                    style={{
-                      background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
-                      color: "var(--accent-ink)",
-                    }}
-                  >
-                    {requestOtpMut.isPending ? "Sending…" : "Send verification code →"}
-                  </button>
-                  <p className="mt-3.5 flex items-start justify-center gap-1.5 text-center text-[12px] leading-relaxed text-[var(--dim)]">
-                    <AbstractMark kind="lock" size={12} color="var(--dim)" />
-                    <span>
-                      Your verification code is sent privately to the email address you
-                      enter above — it is never shown on this screen. No phone number,
-                      no password. Codes expire in 10 minutes and are stored only as
-                      hashes.
-                    </span>
-                  </p>
-                </form>
-              </>
-            )}
-
-            {authStep === "code" && (
-              <form
-                className="relative mt-5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!/^\d{6}$/.test(authCode.trim())) {
-                    setAuthError("Enter the 6-digit code.");
-                    return;
-                  }
-                  setAuthError(null);
-                  setAuthNotice(null);
-                  verifyOtpMut.mutate();
+            <form
+              className="relative mt-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveDetails();
+              }}
+            >
+              <div>
+                <label htmlFor="auth-name" className="block text-sm font-bold">Your name</label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  {...FIELDS.saveDetails.name}
+                  autoComplete="name"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                />
+              </div>
+              <div className="mt-4">
+                <label htmlFor="auth-identifier" className="block text-sm font-bold">
+                  Email address
+                </label>
+                <input
+                  id="auth-identifier"
+                  {...FIELDS.saveDetails.identifier}
+                  type="email"
+                  autoComplete="email"
+                  value={authIdentifier}
+                  onChange={(e) => setAuthIdentifier(e.target.value)}
+                  placeholder="Enter your email address"
+                  className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                />
+              </div>
+              {authError && (
+                <p className="mt-2.5 flex items-center gap-1.5 text-[13px]" style={{ color: "var(--fail)" }}>
+                  <AlertTriangle size={14} /> {authError}
+                </p>
+              )}
+              <button
+                type="submit"
+                className="btn-3d mt-5 w-full rounded-full px-6 py-3 text-[15px] font-extrabold"
+                style={{
+                  background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
+                  color: "var(--accent-ink)",
                 }}
               >
-                {otpNotice && (
-                  <div
-                    className="rounded-[12px] border px-4 py-3 text-center"
-                    style={{
-                      borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
-                      background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.16), rgb(from var(--accent) r g b / 0.1))",
-                    }}
-                  >
-                    <p className="flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
-                      <AbstractMark kind="mail" size={14} color="var(--accent-2)" />
-                      {otpNotice}
-                    </p>
-                    <p className="mt-1 text-[12px] text-[var(--dim)]">
-                      The code was sent only to your own email address — it is never shown on this screen.
-                    </p>
-                  </div>
-                )}
-                {otpDelivery && (
-                  <div
-                    className="mt-3 rounded-[12px] border px-4 py-3"
-                    style={{
-                      borderColor:
-                        otpDelivery.status === "failed"
-                          ? "rgb(from var(--fail) r g b / 0.6)"
-                          : "var(--border)",
-                      background: "var(--surface-2)",
-                    }}
-                    role="status"
-                  >
-                    {otpDelivery.status === "sending" && (
-                      <div>
-                        <p className="flex items-center gap-2 text-[13px] font-semibold">
-                          <span className="node-running h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--accent-2)" }} aria-hidden="true" />
-                          Sending your code now — it can take a minute to arrive. This line updates when it's sent.
-                        </p>
-                        <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--dim)]">
-                          The code goes to {authIdentifier.trim()} — the email address you entered — so check that inbox (and spam). It is sent by the server's email provider (Resend). If delivery can't be confirmed, this line will say why instead of leaving you waiting.
-                        </p>
-                      </div>
-                    )}
-                    {otpDelivery.status === "sent" && (
-                      <p className="flex items-center gap-2 text-[13px] font-semibold">
-                        <AbstractMark kind="seal" size={14} color="var(--pass)" />
-                        Code delivered{otpDelivery.channel ? ` via ${otpDelivery.channel}` : ""} to {authIdentifier.trim()} — check your inbox and enter it below.
-                      </p>
-                    )}
-                    {otpDelivery.status === "failed" && (
-                      <div>
-                        <p className="flex items-start gap-2 text-[13px] font-semibold" style={{ color: "var(--fail)" }}>
-                          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                          <span>
-                            The code couldn't be delivered{otpDelivery.note ? `: ${otpDelivery.note}` : "."}{" "}
-                            <span className="font-normal text-[var(--text)]">
-                              No code will arrive in this inbox. You are not stuck: resend to try again, or go back and check the email address.
-                            </span>
-                          </span>
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="mt-4">
-                  <label htmlFor="auth-code" className="block text-sm font-bold">6-digit code</label>
-                  <input
-                    id="auth-code"
-                    {...FIELDS.verifyOtp.code}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={authCode}
-                    onChange={(e) => setAuthCode(e.target.value.replace(/[^\d]/g, ""))}
-                    placeholder="••••••"
-                    className="font-telemetry mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-3 text-center text-xl tracking-[0.4em] outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-                  />
-                </div>
-                {authError && (
-                  <p className="mt-2.5 flex items-center gap-1.5 text-[13px]" style={{ color: "var(--fail)" }}>
-                    <AlertTriangle size={14} /> {authError}
-                  </p>
-                )}
-                {authNotice && (
-                  <div
-                    className="mt-3 rounded-[12px] border px-4 py-3"
-                    style={{
-                      borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
-                      background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.14), rgb(from var(--accent) r g b / 0.08))",
-                    }}
-                  >
-                    <p className="text-[13px] leading-relaxed">{authNotice}</p>
-                    <button
-                      type="button"
-                      onClick={() => setAuthOpen(false)}
-                      className="btn-3d mt-3 w-full rounded-full px-5 py-2.5 text-[13px] font-extrabold"
-                      style={{
-                        background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
-                        color: "var(--accent-ink)",
-                      }}
-                    >
-                      Continue without signing in →
-                    </button>
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  disabled={verifyOtpMut.isPending}
-                  className="btn-3d mt-5 w-full rounded-full px-6 py-3 text-[15px] font-extrabold disabled:opacity-60"
-                  style={{
-                    background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
-                    color: "var(--accent-ink)",
-                  }}
-                >
-                  {verifyOtpMut.isPending ? "Checking code…" : "Verify & log in →"}
-                </button>
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={requestOtpMut.isPending || resendLeft > 0}
-                    onClick={() => requestOtpMut.mutate()}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-[13px] font-extrabold transition-colors disabled:opacity-60"
-                    style={{ color: "var(--accent-2)" }}
-                  >
-                    {requestOtpMut.isPending
-                      ? "Sending…"
-                      : resendLeft > 0
-                        ? `Resend code in ${resendLeft}s`
-                        : "Resend code"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={backToDetails}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-[13px] font-extrabold text-[var(--text)] transition-colors"
-                  >
-                    ← Go back
-                  </button>
-                </div>
-                <p className="mt-3 text-center text-[13px] font-semibold text-[var(--dim)]">
-                  Code not arriving? Check your spam folder — or go back and make
-                  sure the email address is right, then resend.
-                </p>
-              </form>
-            )}
+                Save my details &amp; continue →
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthOpen(false)}
+                className="mt-3 w-full rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-5 py-2.5 text-[13px] font-extrabold text-[var(--text)] transition-colors"
+              >
+                Skip for now — continue without saving
+              </button>
+              <p className="mt-3.5 flex items-start justify-center gap-1.5 text-center text-[12px] leading-relaxed text-[var(--dim)]">
+                <AbstractMark kind="lock" size={12} color="var(--dim)" />
+                <span>
+                  Your details are saved only in this browser, remembered for 30 days. No code is sent to your email, no phone number, no password.
+                </span>
+              </p>
+            </form>
           </div>
         </div>
       )}

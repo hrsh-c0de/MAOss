@@ -9,7 +9,7 @@
     "recharts": "2.15.3",
     "zod": "4.4.3"
   },
-  "description": "Multi-Agent Orchestra v35 \u2014 standalone, Render-deployable version (Bun server + React client + Gemini). Matches the Muse v35 app: name + email OTP sign-in, voice assistant, conversations, 8 themes with Emerald Dark green default, real 3D render hero, 3 real-world datasets, attach any file.",
+  "description": "Multi-Agent Orchestra v36 \u2014 standalone, Render-deployable version (Bun server + React client + Gemini). Matches the Muse v36 app: name + email saved locally (no OTP login), large files read in chunks, properly formatted final reports, voice assistant, conversations, 8 themes with Emerald Dark green default, real 3D render hero, 3 real-world datasets, attach any file.",
   "devDependencies": {
     "@tailwindcss/vite": "4.1.13",
     "@types/bun": "1.4.2",
@@ -33,5 +33,5 @@
     "typecheck": "bun x tsc --noEmit -p client/tsconfig.json && bun x tsc --noEmit -p server/tsconfig.json"
   },
   "type": "module",
-  "version": "3.5.0"
+  "version": "3.6.0"
 }

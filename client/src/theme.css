@@ -418,3 +418,11 @@ button:focus-visible, a:focus-visible {
 }
 .motion-off .tilt-a, .motion-off .tilt-b, .motion-off .tilt-c,
 .motion-off .hero-frame-3d, .motion-off .hero-report-3d { transform: none; }
+
+/* v36 — print: the final report prints cleanly (Print / Save as PDF).
+   Hide the app chrome and keep only the report panel on paper. */
+@media print {
+  body { background: #ffffff !important; color: #111111 !important; }
+  .site-3d-bg, aside, header, nav { display: none !important; }
+  main { padding: 0 !important; }
+}

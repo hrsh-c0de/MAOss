@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS runs (
   attachment_text TEXT,
   attachment_data TEXT,
   attachment_mime TEXT,
+  attachment_summary TEXT,
+  attachment_chunks INTEGER,
+  attachment_total_rows INTEGER,
+  attachment_total_chars INTEGER,
   status TEXT NOT NULL DEFAULT 'planning',
   plan_json TEXT,
   final_json TEXT,
@@ -65,33 +69,6 @@ CREATE TABLE IF NOT EXISTS conversations (
   title TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS accounts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  identifier TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL,
-  name TEXT,
-  created_at INTEGER NOT NULL,
-  last_login_at INTEGER
-);
-CREATE TABLE IF NOT EXISTS otp_codes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  identifier TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  expires_at INTEGER NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  consumed INTEGER NOT NULL DEFAULT 0,
-  delivery_status TEXT,
-  delivery_channel TEXT,
-  delivery_note TEXT,
-  created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS auth_sessions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  token_hash TEXT NOT NULL UNIQUE,
-  account_id INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL
-);
 CREATE INDEX IF NOT EXISTS idx_steps_run ON run_steps(run_id, seq);
 CREATE INDEX IF NOT EXISTS idx_messages_run ON run_messages(run_id, id);
 `);
@@ -106,11 +83,12 @@ try {
 }
 
 
-// v30: OTP delivery tracking columns on databases created before v30.
+// v36: chunked large-file metadata on databases created before v36.
 try {
-  const cols = db.query("PRAGMA table_info(otp_codes)").all() as { name: string }[];
-  for (const col of ["delivery_status", "delivery_channel", "delivery_note"]) {
-    if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE otp_codes ADD COLUMN ${col} TEXT`);
+  const cols = db.query("PRAGMA table_info(runs)").all() as { name: string }[];
+  for (const col of ["attachment_summary TEXT", "attachment_chunks INTEGER", "attachment_total_rows INTEGER", "attachment_total_chars INTEGER"]) {
+    const name = col.split(" ")[0];
+    if (!cols.some((c) => c.name === name)) db.exec(`ALTER TABLE runs ADD COLUMN ${col}`);
   }
 } catch {
   /* first run creates the table fresh with the columns above */

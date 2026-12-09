@@ -99,7 +99,7 @@ export const attachmentInputSchema = z.object({
   name: z.string().min(1).max(200),
   kind: z.enum(["csv", "text", "pdf", "doc", "image"]),
   mimeType: z.string().max(120),
-  textContent: z.string().max(120000).nullable().optional(),
+  textContent: z.string().max(500000).nullable().optional(),
   image: z.object({ dataBase64: z.string().max(12000000), mimeType: z.string() }).nullable().optional(),
   // Scanned / image-only PDF: client-rendered page JPEGs for vision (v22/v30).
   pageImages: z
@@ -108,9 +108,23 @@ export const attachmentInputSchema = z.object({
     .nullable()
     .optional(),
   pdfBase64: z.string().max(12000000).nullable().optional(),
+  // v36: chunked large-file metadata — so agents know the attached text is
+  // a sample of a bigger file and can say so honestly in the report.
+  summary: z.string().max(2000).nullable().optional(),
+  chunks: z.number().int().positive().optional(),
+  totalRows: z.number().int().positive().optional(),
+  totalChars: z.number().int().positive().optional(),
 });
 
-type RunAttachment = { name: string; kind: string; text: string | null };
+type RunAttachment = {
+  name: string;
+  kind: string;
+  text: string | null;
+  summary?: string | null;
+  chunks?: number;
+  totalRows?: number;
+  totalChars?: number;
+};
 type PriorOutputs = { agent: string; output: Record<string, unknown> }[];
 
 // v30: repairs / fallbacks ported from the Muse app.
@@ -548,6 +562,10 @@ type RunRow = Record<string, unknown> & {
   attachment_text: string | null;
   attachment_data: string | null;
   attachment_mime: string | null;
+  attachment_summary: string | null;
+  attachment_chunks: number | null;
+  attachment_total_rows: number | null;
+  attachment_total_chars: number | null;
   status: string;
   plan_json: string | null;
   final_json: string | null;
@@ -622,6 +640,10 @@ function loadRunView(runId: number) {
       textPreview: run.attachment_text ? String(run.attachment_text).slice(0, 4000) : null,
       imageUrl,
       pdfUrl,
+      summary: run.attachment_summary,
+      chunks: run.attachment_chunks,
+      totalRows: run.attachment_total_rows,
+      totalChars: run.attachment_total_chars,
     };
   }
   const steps = db
@@ -677,8 +699,9 @@ function attachmentContext(att: RunAttachment | null): string {
   if (!att.text) {
     return `ATTACHED FILE: "${att.name}" (${att.kind}). Its contents could not be extracted as text.`;
   }
-  const clipped = att.text.length > 6000 ? `${att.text.slice(0, 6000)}… [truncated]` : att.text;
-  return `ATTACHED FILE: "${att.name}" (${att.kind}). Work from its contents below — treat them as source material provided with the task.\n--- BEGIN ATTACHED FILE ---\n${clipped}\n--- END ATTACHED FILE ---`;
+  const clipped = att.text.length > 20000 ? `${att.text.slice(0, 20000)}… [truncated — the full chunked extract is in the run record]` : att.text;
+  const meta = att.summary ? `\nFILE NOTE: ${att.summary}` : "";
+  return `ATTACHED FILE: "${att.name}" (${att.kind}). Work from its contents below — treat them as source material provided with the task.${meta}\n--- BEGIN ATTACHED FILE ---\n${clipped}\n--- END ATTACHED FILE ---`;
 }
 
 function priorContext(prior: PriorOutputs): string {
@@ -745,6 +768,15 @@ async function runData(
     const stats = computeDatasetStats(datasetCsv);
     if ((stats.rowCount as number) < 1) {
       throw new Error("The attached dataset could not be parsed: no data rows found under the header row.");
+    }
+    // v36: the attached text is a chunked sample of a bigger file — say so
+    // in the report instead of letting "Students: 498" pretend the file
+    // only had 498 rows.
+    if (att?.totalRows && att.totalRows > (stats.rowCount as number)) {
+      const notes = stats.notes as string[];
+      notes.push(
+        `The attached file has ${att.totalRows.toLocaleString("en-IN")} rows in total; these statistics were computed from a ${(stats.rowCount as number).toLocaleString("en-IN")}-row sample of that file plus whole-file column averages. Figures counting rows (for example "Students") count the sample, not the whole file.`,
+      );
     }
     return stats;
   }
@@ -858,7 +890,7 @@ export function planRun(args: {
     const att = args.attachment ?? null;
     const inserted = db
       .query(
-        "INSERT INTO runs (conversation_id, task_text, example_key, dataset_csv, context_text, attachment_name, attachment_kind, attachment_text, attachment_data, attachment_mime, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planning', ?)",
+        "INSERT INTO runs (conversation_id, task_text, example_key, dataset_csv, context_text, attachment_name, attachment_kind, attachment_text, attachment_data, attachment_mime, attachment_summary, attachment_chunks, attachment_total_rows, attachment_total_chars, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planning', ?)",
       )
       .run(
         args.conversationId ?? null,
@@ -871,6 +903,10 @@ export function planRun(args: {
         att?.textContent ?? null,
         att?.kind === "image" ? (att.image?.dataBase64 ?? null) : att?.kind === "pdf" ? (att.pdfBase64 ?? null) : null,
         att?.mimeType ?? null,
+        att?.summary ?? null,
+        att?.chunks ?? null,
+        att?.totalRows ?? null,
+        att?.totalChars ?? null,
         Date.now(),
       );
     const runId = Number(inserted.lastInsertRowid);
@@ -947,7 +983,9 @@ export function planRun(args: {
     if (att && att.kind !== "image") {
       logMessage(runId, null, "System", "Team", "system", `File attached: "${att.name}" (${att.kind}) — its contents are in the shared task state for every agent.`);
     }
-    const runAttachment: RunAttachment | null = att ? { name: att.name, kind: att.kind, text: attachmentText } : null;
+    const runAttachment: RunAttachment | null = att
+      ? { name: att.name, kind: att.kind, text: attachmentText, summary: att.summary ?? null, chunks: att.chunks, totalRows: att.totalRows, totalChars: att.totalChars }
+      : null;
 
     // Persist a plan (model plan OR standard fallback) as real steps.
     // BUG FIX 9 Dec 2026: the old catch path set `plan = defaultPlan(...)`
@@ -1055,7 +1093,15 @@ export async function executeStep(args: { runId: number; stepId: number }): Prom
 
   const att: RunAttachment | null =
     run.attachment_name && run.attachment_kind
-      ? { name: run.attachment_name, kind: run.attachment_kind, text: run.attachment_text }
+      ? {
+          name: run.attachment_name,
+          kind: run.attachment_kind,
+          text: run.attachment_text,
+          summary: run.attachment_summary,
+          chunks: run.attachment_chunks ?? undefined,
+          totalRows: run.attachment_total_rows ?? undefined,
+          totalChars: run.attachment_total_chars ?? undefined,
+        }
       : null;
 
   let output: Record<string, unknown> | null = null;
@@ -1184,7 +1230,7 @@ export async function finalizeRun(args: { runId: number }): Promise<{ run: Retur
     const combined = await completeJson(
       "final",
       [
-        `You are the Manager Agent. Combine your team's accepted outputs into the final deliverable for the user's task. Write for the user directly: a clear title, a summary they can act on, the biggest highlights, and sections that weave the research, the data, the code and the analysis into one coherent report. Refer to concrete numbers and items from the outputs.`,
+        `You are the Manager Agent. Combine your team's accepted outputs into the final deliverable for the user's task. Write for the user directly: a clear title, a summary they can act on, the biggest highlights, and sections that weave the research, the data, the code and the analysis into one coherent report. Refer to concrete numbers and items from the outputs. FORMATTING — this matters: write every section as 2–4 SHORT paragraphs (at most 3 sentences each), and use bullet lines starting with "- " for findings, figures and recommendations instead of one long wall of text. Never write a paragraph longer than 4 sentences. Every figure must carry its unit and its source (dataset, research or file). If a section has no concrete numbers, say so plainly instead of inventing any.`,
         `TASK: ${run.task_text}`,
         run.context_text ? `CONTEXT PROVIDED WITH THE TASK:\n${run.context_text}` : "",
         attachmentContext(

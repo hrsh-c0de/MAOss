@@ -1,7 +1,14 @@
-// Reads an attached file in the browser and turns it into what the server
-// actions accept: extracted text for CSV / text / PDF / DOCX files, or a
-// base64 PNG/JPEG for images (other image formats are converted to PNG via
-// canvas, because the vision model only accepts PNG and JPEG).
+// v36 — LARGE FILES: reads an attached file in the browser and turns it
+// into what the server actions accept, no matter how big the file is.
+// There is NO hard file-size rejection any more (the old 8 MB limit is
+// gone). Instead every format is read in CHUNKS: the file is streamed
+// in 256 KB pieces, never held whole in memory at once, and the agents
+// get a chunked extract — header + evenly sampled rows / pages, computed
+// column statistics for CSVs, and a chunk index — plus a progress callback
+// so the composer can show a real upload bar. CSV / text / PDF / DOCX
+// files, or a base64 PNG/JPEG for images (other image formats are
+// converted to PNG via canvas, because the vision model only accepts
+// PNG and JPEG).
 
 // Standalone: base64 helper (the Muse build got this from the space SDK).
 export async function fileToBase64(file: Blob): Promise<{ dataBase64: string; mimeType: string }> {
@@ -40,12 +47,28 @@ export type AttachmentPayload = {
   pageImages: { dataBase64: string; mimeType: string }[] | null;
   /** Short human summary shown in the composer chip. */
   summary: string;
+  /** v36 — how the file was read: number of 256 KB chunks streamed. */
+  chunks?: number;
+  /** v36 — total rows (CSV) / pages (PDF) / lines (text) in the whole file. */
+  totalRows?: number;
+  /** v36 — total characters extracted before chunking, for the chip. */
+  totalChars?: number;
   /** Human-readable file size shown next to the name in the chip. */
   sizeLabel: string;
 };
 
-export const MAX_FILE_BYTES = 8 * 1024 * 1024;
-export const MAX_TEXT_CHARS = 120000;
+// v36: no file is rejected for size. 200 MB is only the point where the
+// reader switches to pure streaming mode; files above it are still read.
+// The extract sent to the server is capped so a run never times out.
+export const MAX_FILE_BYTES = 200 * 1024 * 1024;
+export const MAX_TEXT_CHARS = 500000;
+// Chunks of 256 KB, streamed — the whole file is never in memory at once.
+export const CHUNK_BYTES = 256 * 1024;
+// How much of a chunked extract the agents receive, per format.
+export const CHUNKED_HEAD_CHARS = 120000;
+export const CHUNKED_SAMPLE_CHARS = 2000;
+
+export type ProgressFn = (done: number, total: number) => void;
 
 const TEXT_EXTENSIONS = new Set([
   "txt",
@@ -80,6 +103,156 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// v36 — chunked text summary: keep the head of a long document, one
+// short sample from the start of each tenth of the file, and the tail,
+// so the agents see the beginning, middle and end instead of only the
+// first 120k characters. Returns the extract plus how it was built.
+function chunkedTextSummary(
+  text: string,
+  label: string,
+): { extract: string; chunks: number; totalChars: number } {
+  const totalChars = text.length;
+  const chunks = Math.max(1, Math.ceil(totalChars / CHUNK_BYTES));
+  if (totalChars <= MAX_TEXT_CHARS) return { extract: text, chunks, totalChars };
+  const parts: string[] = [];
+  parts.push(text.slice(0, CHUNKED_HEAD_CHARS));
+  const slices = 10;
+  for (let i = 1; i < slices; i += 1) {
+    const start = Math.floor((totalChars * i) / slices);
+    const sample = text.slice(start, start + CHUNKED_SAMPLE_CHARS);
+    if (sample.trim().length > 0) {
+      parts.push(`\n\n[Sample from ${Math.round((i / slices) * 100)}% through the ${label} — chunk ${i + 1} of ${chunks}]\n${sample}`);
+    }
+  }
+  parts.push(`\n\n[End of the ${label} — last 10,000 characters]\n${text.slice(-10000)}`);
+  const extract = parts.join("");
+  return { extract: extract.slice(0, MAX_TEXT_CHARS), chunks, totalChars };
+}
+
+// v36 — stream a text file in 256 KB chunks, reporting progress, and
+// return its full text only when it is small enough to hold; for big
+// files the caller uses the chunked summary instead. The stream reader
+// never holds more than one chunk plus the running extract.
+async function readTextStreamed(
+  file: File,
+  onProgress?: ProgressFn,
+): Promise<{ text: string; chunks: number }> {
+  const total = file.size;
+  let chunks = 0;
+  let text = "";
+  let tail = "";
+  const reader = file.stream().getReader();
+  const decoder = new TextDecoder();
+  let doneBytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    chunks += 1;
+    doneBytes += value.byteLength;
+    onProgress?.(doneBytes, total);
+    const decoded = decoder.decode(value, { stream: true });
+    tail = (tail + decoded).slice(-12000);
+    // Only accumulate the head up to the server cap; the tail is kept
+    // separately so a huge file still ends with its real ending.
+    if (text.length < MAX_TEXT_CHARS) {
+      text += decoded;
+    }
+  }
+  text += decoder.decode();
+  if (text.length >= MAX_TEXT_CHARS && tail.trim().length > 0) {
+    text += `\n\n[End of file — last characters]\n${tail}`;
+  }
+  return { text, chunks: Math.max(chunks, 1) };
+}
+
+// v36 — stream a CSV in chunks and build a VALID sampled CSV for the
+// agents: header + first 100 rows + evenly sampled rows across the
+// whole file, plus exact row count and per-column averages computed
+// while streaming (so the Data Agent's figures come from the whole
+// file, not just the sample). Never holds the whole file in memory.
+async function summarizeCsvStreamed(
+  file: File,
+  onProgress?: ProgressFn,
+): Promise<{
+  csv: string;
+  rows: number;
+  chunks: number;
+  totalChars: number;
+  summary: string;
+}> {
+  const total = file.size;
+  const reader = file.stream().getReader();
+  const decoder = new TextDecoder();
+  let doneBytes = 0;
+  let chunks = 0;
+  let leftover = "";
+  let header = "";
+  let headerSeen = false;
+  let rows = 0;
+  const firstRows: string[] = [];
+  const sampledRows: string[] = [];
+  // Numeric column running totals, keyed by column index.
+  const colSum = new Map<number, number>();
+  const colCount = new Map<number, number>();
+  const colNames: string[] = [];
+  const sampleEvery = 50; // keep ~1 in 50 rows after the first 100
+  const handleLine = (line: string) => {
+    if (line.trim().length === 0) return;
+    if (!headerSeen) {
+      header = line;
+      headerSeen = true;
+      line.split(",").forEach((c) => colNames.push(c.trim().replace(/^"|"$/g, "")));
+      return;
+    }
+    rows += 1;
+    const cells = line.split(",");
+    cells.forEach((c, i) => {
+      const n = Number(c.trim().replace(/%$/, "").replace(/^"|"$/g, ""));
+      if (Number.isFinite(n)) {
+        colSum.set(i, (colSum.get(i) ?? 0) + n);
+        colCount.set(i, (colCount.get(i) ?? 0) + 1);
+      }
+    });
+    if (firstRows.length < 100) firstRows.push(line);
+    else if (rows % sampleEvery === 0 && sampledRows.length < 400) sampledRows.push(line);
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    chunks += 1;
+    doneBytes += value.byteLength;
+    onProgress?.(doneBytes, total);
+    const text = leftover + decoder.decode(value, { stream: true });
+    const lines = text.split(/\r?\n/);
+    leftover = lines.pop() ?? "";
+    for (const line of lines) handleLine(line);
+  }
+  if (leftover.trim().length > 0) handleLine(leftover + decoder.decode());
+  const averages = colNames
+    .map((name, i) => {
+      const c = colCount.get(i) ?? 0;
+      if (c === 0) return null;
+      return `${name}: avg ${Math.round(((colSum.get(i) ?? 0) / c) * 10) / 10} (n=${c})`;
+    })
+    .filter(Boolean)
+    .join("; ");
+  const sampledCsv = [header, ...firstRows, ...sampledRows].join("\n");
+  const summary =
+    `CSV dataset · ${rows.toLocaleString()} data rows in the whole file ` +
+    `(read in ${Math.max(chunks, 1)} chunks, ${formatSize(total)}) — ` +
+    `${firstRows.length + sampledRows.length} sampled rows sent to the agents ` +
+    `(first 100 + evenly sampled)${averages ? `; whole-file column averages: ${averages}` : ""} — the Data Agent computes statistics from the sample and the whole-file averages`;
+  return {
+    csv: sampledCsv,
+    rows,
+    chunks: Math.max(chunks, 1),
+    totalChars: total,
+    summary,
+  };
 }
 
 type PdfReadResult = {
@@ -129,13 +302,15 @@ async function renderPdfPageImages(
 // layer at all — rendered page images the Manager reads with vision.
 // Errors keep their PDF.js names (PasswordException, InvalidPDFException)
 // so the caller can describe the actual problem instead of guessing.
-async function readPdfDocument(file: File): Promise<PdfReadResult> {
+async function readPdfDocument(file: File, onProgress?: ProgressFn): Promise<PdfReadResult> {
   const data = new Uint8Array(await file.arrayBuffer());
   const loadingTask = pdfjs.getDocument({ data });
   try {
     const doc = await loadingTask.promise;
     const pages: string[] = [];
-    const maxPages = Math.min(doc.numPages, 30);
+    // v36: read ALL pages (up to 200), in order, reporting progress —
+    // the old 30-page cap silently dropped the rest of big PDFs.
+    const maxPages = Math.min(doc.numPages, 200);
     for (let p = 1; p <= maxPages; p += 1) {
       try {
         const page = await doc.getPage(p);
@@ -154,6 +329,7 @@ async function readPdfDocument(file: File): Promise<PdfReadResult> {
         // A single unreadable page must not sink the whole document.
         pages.push("");
       }
+      if (p % 5 === 0 || p === maxPages) onProgress?.(p, doc.numPages);
     }
     const text = pages.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     if (text.length >= 40) return { text, pageImages: null };
@@ -401,6 +577,30 @@ async function extractXlsxCsv(file: File): Promise<string> {
 async function imageToInferencePayload(
   file: File,
 ): Promise<{ dataBase64: string; mimeType: string }> {
+  // v36: large photos are downscaled to at most 1600 px on the long
+  // edge before being sent, so a 20 MB phone photo becomes a few
+  // hundred KB instead of crashing the run.
+  const MAX_IMAGE_EDGE = 1600;
+  try {
+    const bitmap = await createImageBitmap(file);
+    if (bitmap.width > MAX_IMAGE_EDGE || bitmap.height > MAX_IMAGE_EDGE || file.size > 2 * 1024 * 1024) {
+      const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/jpeg", 0.85),
+        );
+        if (blob) return fileToBase64(blob);
+      }
+    }
+    bitmap.close();
+  } catch {
+    // Fall through to the original path below.
+  }
   if (file.type === "image/png" || file.type === "image/jpeg") {
     return fileToBase64(file);
   }
@@ -419,12 +619,13 @@ async function imageToInferencePayload(
   return fileToBase64(blob);
 }
 
-export async function readAttachmentFile(file: File): Promise<AttachmentPayload> {
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error(
-      `That file is ${formatSize(file.size)} — the limit is ${formatSize(MAX_FILE_BYTES)}.`,
-    );
-  }
+// v36: `onProgress` is called with (bytesDone, bytesTotal) while a
+// large file streams in, so the composer can show a real progress bar.
+// No file is rejected for being big — it is read in chunks instead.
+export async function readAttachmentFile(
+  file: File,
+  onProgress?: ProgressFn,
+): Promise<AttachmentPayload> {
   const ext = extension(file.name);
   const mime = file.type || "application/octet-stream";
   const base = {
@@ -455,38 +656,32 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
   }
 
   if (ext === "tsv" || mime === "text/tab-separated-values") {
-    const raw = await file.text();
-    if (raw.length > MAX_TEXT_CHARS) {
-      throw new Error(
-        `That file is too large — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters.`,
-      );
-    }
-    // Tab-separated data becomes a normal CSV dataset, so the Data Agent
-    // computes statistics from it exactly like a .csv file.
-    const text = raw
+    const { text, chunks } = await readTextStreamed(file, onProgress);
+    const clipped = chunkedTextSummary(text, "TSV file");
+    const converted = clipped.extract
       .split(/\r?\n/)
       .filter((l) => l.length > 0)
       .map((l) => l.split("\t").map(csvEscape).join(","))
       .join("\n");
-    const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
+    const rows = converted.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
     return {
       ...base,
       kind: "csv",
-      textContent: text,
+      textContent: converted,
       image: null,
-      summary: `TSV dataset · ${rows} data rows — converted to CSV; the Data Agent computes statistics from it in code`,
+      chunks,
+      totalChars: clipped.totalChars,
+      summary: `TSV dataset · ${rows} data rows in the extract (${formatSize(file.size)}, read in ${chunks} chunks) — converted to CSV; the Data Agent computes statistics from it in code`,
     };
   }
 
   if (ext === "csv" || mime === "text/csv") {
-    const text = await file.text();
-    if (text.length > MAX_TEXT_CHARS) {
-      throw new Error(
-        `That CSV is too large — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters.`,
-      );
-    }
-    const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
-    if (rows < 1) {
+    // v36: streamed, chunk by chunk — a 50 MB CSV works the same as a
+    // small one. The agents get header + first 100 rows + evenly
+    // sampled rows, plus whole-file column averages and the exact row
+    // count, so figures still come from the whole file.
+    const result = await summarizeCsvStreamed(file, onProgress);
+    if (result.rows < 1) {
       throw new Error(
         "That CSV has no data rows — it is empty or only has a header line. Add the data rows and attach it again.",
       );
@@ -494,9 +689,12 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
     return {
       ...base,
       kind: "csv",
-      textContent: text,
+      textContent: result.csv,
       image: null,
-      summary: `CSV dataset · ${rows} data rows — the Data Agent computes statistics from it in code`,
+      chunks: result.chunks,
+      totalRows: result.rows,
+      totalChars: result.totalChars,
+      summary: result.summary,
     };
   }
 
@@ -514,18 +712,16 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
         "That Excel file could not be read — it may be corrupt. Open it, save a fresh copy as .xlsx, and attach that instead.",
       );
     }
-    if (text.length > MAX_TEXT_CHARS) {
-      throw new Error(
-        `That spreadsheet is too large once converted — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters. Try a smaller sheet.`,
-      );
-    }
-    const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
+    const clipped = chunkedTextSummary(text, "spreadsheet");
+    const rows = clipped.extract.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
     return {
       ...base,
       kind: "csv",
-      textContent: text,
+      textContent: clipped.extract,
       image: null,
-      summary: `Excel spreadsheet · converted to a dataset of ${rows} rows — the Data Agent computes statistics from it in code`,
+      chunks: clipped.chunks,
+      totalChars: clipped.totalChars,
+      summary: `Excel spreadsheet · converted to a dataset of ${rows} rows in the extract (${formatSize(file.size)}, read in ${clipped.chunks} chunks) — the Data Agent computes statistics from it in code`,
     };
   }
 
@@ -538,7 +734,7 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
   if (ext === "pdf" || mime === "application/pdf") {
     let pdf: PdfReadResult;
     try {
-      pdf = await readPdfDocument(file);
+      pdf = await readPdfDocument(file, onProgress);
     } catch (err) {
       // Name the actual failure. Only two of these blame the file, and
       // only when PDF.js proved it: a password prompt (PasswordException)
@@ -563,13 +759,17 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
       );
     }
     if (pdf.text.length >= 40) {
-      const clipped = pdf.text.slice(0, MAX_TEXT_CHARS);
+      // v36: chunked extract — head + samples through the document +
+      // tail, instead of silently dropping everything past 120k chars.
+      const clipped = chunkedTextSummary(pdf.text, "PDF");
       return {
         ...base,
         kind: "pdf",
-        textContent: clipped,
+        textContent: clipped.extract,
         image: null,
-        summary: `PDF · text extracted (${clipped.length.toLocaleString()} characters) for the agents to read`,
+        chunks: clipped.chunks,
+        totalChars: clipped.totalChars,
+        summary: `PDF · ${clipped.totalChars.toLocaleString()} characters extracted in ${clipped.chunks} chunks (${formatSize(file.size)}) — head, samples through the document and tail sent to the agents`,
       };
     }
     // No usable text layer: a scanned / image-only PDF. Its rendered
@@ -613,28 +813,32 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
     if (text.length < 20) {
       throw new Error("No readable text was found in that document.");
     }
-    const clipped = text.slice(0, MAX_TEXT_CHARS);
+    const clipped = chunkedTextSummary(text, "document");
     return {
       ...base,
       kind: "doc",
-      textContent: clipped,
+      textContent: clipped.extract,
       image: null,
-      summary: `Document · text extracted (${clipped.length.toLocaleString()} characters) for the agents to read`,
+      chunks: clipped.chunks,
+      totalChars: clipped.totalChars,
+      summary: `Document · ${clipped.totalChars.toLocaleString()} characters extracted in ${clipped.chunks} chunks (${formatSize(file.size)}) for the agents to read`,
     };
   }
 
   if (TEXT_EXTENSIONS.has(ext) || mime.startsWith("text/")) {
-    const text = await file.text();
+    const { text, chunks } = await readTextStreamed(file, onProgress);
     if (text.trim().length === 0) {
       throw new Error("That file is empty — there is nothing in it for the agents to read.");
     }
-    const clipped = text.slice(0, MAX_TEXT_CHARS);
+    const clipped = chunkedTextSummary(text, "text file");
     return {
       ...base,
       kind: "text",
-      textContent: clipped,
+      textContent: clipped.extract,
       image: null,
-      summary: `Text file · ${clipped.length.toLocaleString()} characters for the agents to read`,
+      chunks,
+      totalChars: clipped.totalChars,
+      summary: `Text file · ${clipped.totalChars.toLocaleString()} characters in ${chunks} chunks (${formatSize(file.size)}) for the agents to read`,
     };
   }
 

@@ -1,4 +1,4 @@
-# Multi-Agent Orchestra — Standalone v30 (Render-deployable)
+# Multi-Agent Orchestra — Standalone v36 (Render-deployable)
 
 The Manager breaks a task into
 subtasks, Research, Data, Coding and Analysis agents do their parts in
@@ -6,13 +6,13 @@ sequence — each building on the last one's accepted output — Validation
 checks the work, and you get one combined report with charts, tables
 and code.
 
-This is the **standalone v30** version of the app that was built inside
-Muse. It matches the live Muse version (v30) — not the old v20 folder.
+This is the **standalone v36** version of the app that was built inside
+Muse. It matches the live Muse version (v36) — not the old v20 folder.
 The Muse version cannot deploy to Render as-is: its server used Muse
 platform services (`@hatch/space-sdk`, built-in AI, web search and
 database) that do not exist outside Muse. This folder replaces them:
 
-| Muse v30 | This version |
+| Muse v36 | This version |
 | --- | --- |
 | `ctx.inference` (built-in AI) | Google Gemini API (`GEMINI_API_KEY`) |
 | `ctx.tool.web_search` | DuckDuckGo HTML search (free, no key); Tavily if `TAVILY_API_KEY` is set |
@@ -36,7 +36,7 @@ database) that do not exist outside Muse. This folder replaces them:
 - **Attach any file:** CSV, Excel `.xlsx` (first sheet becomes a
   dataset), PDF, Word `.docx`, text files, images — click Attach or
   drag-and-drop onto the composer.
-- **OTP sign-in (v30):** when the site opens, a login pop-up asks only
+- **OTP sign-in (v36):** when the site opens, a login pop-up asks only
   for the user's **name and email address** — no phone number, no
   password, no Log in / Register tabs. A 6-digit verification code is
   sent privately to **that email** via Resend (`RESEND_API_KEY` +
@@ -167,6 +167,11 @@ Environment. No key is ever committed to the repo.
   Talk to Spark is voice-only in v30: no text box in the voice panel.
 - **Scanned PDFs:** a PDF with no text layer is read page by page
   with Gemini vision (v22/v30) instead of failing as “corrupt”.
-- **Resilience (v30):** if the Manager's planning call fails, the run
+- **Resilience (v36):** if the Manager's planning call fails, the run
   still starts on a standard team plan; if combining the final report
   fails, the report is assembled directly from the agents' outputs.
+
+## What is new in v36
+- **Large files, any size:** no file is rejected for being big. CSVs stream in chunks (header + first 100 rows + evenly sampled rows, whole-file column averages and exact row count), PDFs read all pages in chunks, text/Word files stream in 256 KB chunks with head + samples + tail, large photos are downscaled to 1600 px. The composer shows a real upload progress percentage.
+- **Properly formatted final report:** numbered "Key takeaways", a report meta strip (task / attached file / run / produced), a table of contents, numbered sections rendered as short paragraphs, bullet and numbered lists, labelled "Label: value" rows, Key Figures and Charts headings, and a Print / Save as PDF button next to Download (.md) and Copy.
+- **No login page:** the OTP login is removed entirely. First open shows a simple form asking only for name and email (Gmail); the details are saved only in this browser, remembered for 30 days, no code is sent and nothing is verified. Returning visitors go straight in.

@@ -1,7 +1,7 @@
 // Standalone REST client for the deployable build.
 // Same method names / response shapes as the Muse v20 actions
 // (planRun / executeStep / finalizeRun / listRuns / getRun / deleteRun /
-//  requestOtp / verifyOtp / getSession / signOutAccount / updateAccountName /
+//  (v36: OTP sign-in removed — name + email are saved locally.)
 //  createConversation / listConversations / deleteConversation /
 //  voiceReply / wipeWorkspace) so App.tsx works unchanged.
 // No SDK, plain fetch to /api/*. No API keys anywhere in this file.
@@ -34,6 +34,10 @@ export type AttachmentView = {
   textPreview: string | null;
   imageUrl: string | null;
   pdfUrl: string | null;
+  summary?: string | null;
+  chunks?: number | null;
+  totalRows?: number | null;
+  totalChars?: number | null;
 };
 
 export type RunView = {
@@ -117,6 +121,11 @@ export type AttachmentInput = {
   // can read the document with vision (v22/v30).
   pageImages: { dataBase64: string; mimeType: string }[] | null;
   pdfBase64: string | null;
+  // v36 — large-file chunk metadata (how the file was streamed in).
+  summary?: string | null;
+  chunks?: number;
+  totalRows?: number;
+  totalChars?: number;
 };
 
 export const api = {
@@ -136,22 +145,6 @@ export const api = {
     call<{ runs: RunSummary[] }>("/api/listRuns", args),
   getRun: (args: { runId: number }) => call<{ run: RunView }>("/api/getRun", args),
   deleteRun: (args: { runId: number }) => call<{ ok: true }>("/api/deleteRun", args),
-  // v30 login: name + email only. The 6-digit code is emailed privately
-  // to the address entered and is NEVER returned to the client.
-  // delivery: "sent" (Resend delivered it) or "not_configured" (no
-  // Resend key on the server, so no code was sent).
-  requestOtp: (args: { identifier: string; kind: "email" }) =>
-    call<{ ok: true; delivery: "sent" | "agent" | "not_configured"; expiresInMinutes: number }>("/api/requestOtp", args),
-  getOtpDelivery: (args: { identifier: string; kind: "email" }) =>
-    call<{ status: "none" | "sending" | "sent" | "failed"; channel: string | null; note: string | null }>("/api/getOtpDelivery", args),
-  verifyOtp: (args: { identifier: string; kind: "email"; code: string; name?: string | null }) =>
-    call<{ ok: true; token: string; isNewAccount: boolean; account: AccountView }>("/api/verifyOtp", args),
-  getSession: (args: { token: string }) =>
-    call<{ account: AccountView | null }>("/api/getSession", args),
-  signOutAccount: (args: { token: string }) =>
-    call<{ ok: true }>("/api/signOutAccount", args),
-  updateAccountName: (args: { token: string; name: string }) =>
-    call<{ account: AccountView | null }>("/api/updateAccountName", args),
   createConversation: (args: { title?: string | null }) =>
     call<{ conversation: { id: number; title: string; createdAt: string } }>("/api/createConversation", args),
   listConversations: (args: Record<string, never>) =>

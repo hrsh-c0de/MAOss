@@ -9,16 +9,13 @@ import { attachmentInputSchema, deleteRun, executeStep, finalizeRun, getRun, lis
 import {
   createConversation,
   deleteConversation,
-  getOtpDelivery,
-  getSession,
   listConversations,
-  requestOtp,
-  signOutAccount,
-  updateAccountName,
-  verifyOtp,
   voiceReply,
   wipeWorkspace,
 } from "./auth";
+// v36: OTP login is removed — the site now saves name + email locally
+// (see client/src/App.tsx). The auth OTP endpoints are gone too; the
+// auth module is kept only for voiceReply / wipeWorkspace.
 
 const DIST = new URL("../client/dist/", import.meta.url).pathname;
 
@@ -51,8 +48,8 @@ const planSchema = z.object({
   taskText: z.string().trim().min(5).max(2000),
   conversationId: z.number().int().positive().nullable().optional(),
   exampleKey: z.string().max(60).nullable().optional(),
-  datasetCsv: z.string().max(60000).nullable().optional(),
-  contextText: z.string().max(6000).nullable().optional(),
+  datasetCsv: z.string().max(250000).nullable().optional(),
+  contextText: z.string().max(20000).nullable().optional(),
   attachment: attachmentInputSchema.nullable().optional(),
 });
 
@@ -104,35 +101,6 @@ const server = Bun.serve({
           case "/api/deleteRun": {
             const args = z.object({ runId: z.number().int().positive() }).parse(body);
             return json(deleteRun(args));
-          }
-          case "/api/requestOtp": {
-            const args = z.object({ identifier: z.string().trim().min(3).max(120), kind: z.literal("email") }).parse(body);
-            return json(await requestOtp(args));
-          }
-          case "/api/getOtpDelivery": {
-            const args = z.object({ identifier: z.string().trim().min(3).max(120), kind: z.literal("email") }).parse(body);
-            return json(getOtpDelivery(args));
-          }
-          case "/api/verifyOtp": {
-            const args = z.object({
-              identifier: z.string().trim().min(3).max(120),
-              kind: z.literal("email"),
-              code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code."),
-              name: z.string().trim().max(60).nullable().optional(),
-            }).parse(body);
-            return json(verifyOtp(args));
-          }
-          case "/api/getSession": {
-            const args = z.object({ token: z.string().min(10).max(200) }).parse(body);
-            return json(getSession(args));
-          }
-          case "/api/signOutAccount": {
-            const args = z.object({ token: z.string().min(10).max(200) }).parse(body);
-            return json(signOutAccount(args));
-          }
-          case "/api/updateAccountName": {
-            const args = z.object({ token: z.string().min(10).max(200), name: z.string().trim().min(1).max(60) }).parse(body);
-            return json(updateAccountName(args));
           }
           case "/api/createConversation": {
             const args = z.object({ title: z.string().trim().min(1).max(120).nullable().optional() }).parse(body);
