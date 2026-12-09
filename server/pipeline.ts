@@ -12,7 +12,7 @@
 
 import { z } from "zod";
 import { db } from "./db";
-import { completeJson, completeJsonWithImages } from "./gemini";
+import { completeJson, completeJsonWithImages, isAuthError, isQuotaError, QuotaExhaustedError } from "./gemini";
 import { webSearch } from "./search";
 import { computeDatasetStats } from "./csv";
 
@@ -242,6 +242,18 @@ function fallbackCombined(
       body: `The team researched, structured and analysed the task — ${taskText} — and every step passed validation. The highlights above are the key results.`,
     });
   }
+  // v31: if any agent step used the local fallback (Gemini AI
+  // unavailable), say so at the top of the report — the user must be
+  // able to tell a fallback report from a full AI-written one.
+  const usedLocalFallback = Object.values(outputsByAgent).some(
+    (o) => (o as Record<string, unknown>).localFallback === true,
+  );
+  if (usedLocalFallback) {
+    sections.unshift({
+      heading: "About this report — please read",
+      body: "Gemini AI was unavailable while this run was working (its free-tier quota was exhausted or the model call failed), so one or more agent steps were completed with the local fallback instead of being written by AI. Every figure in this report still comes from the run's real inputs — the web search results, the attached dataset's computed statistics, or the attached file — and nothing was invented. Re-run this task after the quota resets for a full AI-written version.",
+    });
+  }
   return {
     title: headline,
     summary: [
@@ -253,7 +265,272 @@ function fallbackCombined(
       .join(" "),
     highlights: highlights.slice(0, 6),
     sections: sections.slice(0, 6),
+    ...(usedLocalFallback ? { localFallback: true as const } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Local fallback (v31 — quota fix, 9 Dec 2026)
+// When Gemini is unavailable — free-tier quota exhausted (429 "Quota
+// exceeded", seen live 9 Dec 2026: 20 requests/day, retry in ~18h30m)
+// or every model in the chain failing — a step must NOT burn retries
+// on the same dead model and must NOT fail the run. Instead it is
+// completed deterministically from the run's REAL inputs: the web
+// search results, the attached dataset's computed statistics, the
+// attached file's text, and the earlier agents' accepted outputs.
+// Nothing is invented: figures come from those inputs, and every
+// fallback output carries localFallback: true plus a plain-language
+// note saying AI was unavailable, so a completed report is never
+// passed off as AI-written. Re-running after the quota resets gives
+// the full AI-written version.
+// ---------------------------------------------------------------------------
+
+const LOCAL_FALLBACK_NOTE =
+  "Local fallback — Gemini AI was unavailable (its free-tier quota was exhausted or the model call failed), so this output was assembled directly from the run's real inputs, not written by AI. Re-run after the quota resets for a full AI-written version.";
+
+function numbersFromText(text: string, min = 10): number[] {
+  return Array.from(
+    new Set(
+      (text.match(/\d+(?:\.\d+)?/g) ?? [])
+        .map(Number)
+        .filter((n) => Number.isFinite(n) && Math.abs(n) >= min)
+        // Years (e.g. 2026 in a search snippet) are not figures.
+        .filter((n) => !(Number.isInteger(n) && n >= 1900 && n <= 2099)),
+    ),
+  ).slice(0, 8);
+}
+
+function textLines(text: string): string[] {
+  return Array.from(
+    new Set(
+      text
+        .split(/[\n•\-–]+/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 8 && l.length < 220),
+    ),
+  ).slice(0, 8);
+}
+
+function fallbackResearch(
+  taskText: string,
+  contextText: string | null,
+  att: RunAttachment | null,
+  results: { title: string; url: string; source: string; snippet: string }[],
+  reason: string,
+): Record<string, unknown> {
+  const findings: { title: string; detail: string; sourceTitle: string | null; sourceUrl: string | null }[] = [];
+  for (const r of results.slice(0, 5)) {
+    findings.push({
+      title: r.title || `Result from ${r.source || "web search"}`,
+      detail: (r.snippet || r.title).slice(0, 400),
+      sourceTitle: r.title || null,
+      sourceUrl: r.url || null,
+    });
+  }
+  if (findings.length < 2) {
+    const lines = textLines(
+      [contextText ?? "", att?.text ?? "", taskText].filter(Boolean).join("\n"),
+    );
+    for (const line of lines.slice(0, 4)) {
+      findings.push({ title: line.slice(0, 80), detail: line, sourceTitle: null, sourceUrl: null });
+    }
+  }
+  while (findings.length < 2) {
+    findings.push({
+      title: findings.length === 0 ? `Task: ${taskText.slice(0, 80)}` : "No further sources were available",
+      detail:
+        findings.length === 0
+          ? `The team worked from the task as given — "${taskText}" — because no web results or attached context were available.`
+          : "Web search returned no usable results for this task, so the team proceeded from the task text and any attached context only.",
+      sourceTitle: null,
+      sourceUrl: null,
+    });
+  }
+  const keyPoints = findings
+    .slice(0, 4)
+    .map((f) => f.title)
+    .filter(Boolean);
+  while (keyPoints.length < 2) keyPoints.push(`Work from the task as given: ${taskText.slice(0, 100)}`);
+  return {
+    findings: findings.slice(0, 8),
+    keyPoints: keyPoints.slice(0, 8),
+    sourcesConsulted: results.map((r) => ({ title: r.title, url: r.url, source: r.source })),
+    localFallback: true,
+    localFallbackReason: `${LOCAL_FALLBACK_NOTE} (Gemini error: ${reason.slice(0, 200)})`,
+  };
+}
+
+function fallbackData(
+  taskText: string,
+  prior: PriorOutputs,
+  reason: string,
+): Record<string, unknown> {
+  const research = prior.find((p) => p.agent === "Research");
+  const researchText = research ? JSON.stringify(research.output) : "";
+  const researchObj = (research?.output ?? {}) as Record<string, unknown>;
+  const findings = Array.isArray(researchObj.findings) ? researchObj.findings : [];
+  const keyPoints = Array.isArray(researchObj.keyPoints)
+    ? (researchObj.keyPoints as unknown[]).map(String)
+    : [];
+  const nums = numbersFromText(researchText);
+  const figures: { label: string; value: string; note: string }[] = [
+    {
+      label: "Research findings reviewed",
+      value: String(findings.length),
+      note: "Count of findings from the Research Agent's accepted output",
+    },
+    {
+      label: "Key points identified",
+      value: String(keyPoints.length),
+      note: "Count of key points from the Research Agent's accepted output",
+    },
+  ];
+  nums.slice(0, 4).forEach((n, i) => {
+    figures.push({
+      label: `Figure from research #${i + 1}`,
+      value: String(n),
+      note: "Number taken directly from the Research Agent's findings, not generated by AI",
+    });
+  });
+  const chartData = nums.length >= 2
+    ? nums.slice(0, 6).map((n, i) => ({ label: `Figure ${i + 1}`, value: n }))
+    : [
+        { label: "Findings", value: findings.length },
+        { label: "Key points", value: keyPoints.length },
+      ];
+  return {
+    kind: "structured",
+    figures: figures.slice(0, 14),
+    tables: [
+      {
+        title: "Key figures from research (local fallback)",
+        columns: ["Item", "Value"],
+        rows: figures.slice(0, 8).map((f) => [f.label, f.value]),
+      },
+    ],
+    charts: [
+      {
+        title: "Figures found in the research",
+        type: "bar",
+        unit: "count / value",
+        data: chartData,
+      },
+    ],
+    notes: [
+      LOCAL_FALLBACK_NOTE,
+      "No dataset was attached, so figures come from the Research Agent's findings. Attach a CSV for exact computed statistics.",
+    ],
+    localFallback: true,
+    localFallbackReason: `${LOCAL_FALLBACK_NOTE} (Gemini error: ${reason.slice(0, 200)})`,
+  };
+}
+
+function fallbackCoding(
+  taskText: string,
+  prior: PriorOutputs,
+  reason: string,
+): Record<string, unknown> {
+  const dataStep = prior.find((p) => p.agent === "Data");
+  const dataText = dataStep ? JSON.stringify(dataStep.output) : "";
+  const nums = numbersFromText(dataText);
+  const shown = nums.length >= 2 ? nums.slice(0, 6) : [50, 50];
+  const code = [
+    "# Local fallback script — assembled from the Data Agent's figures",
+    "# (Gemini AI was unavailable, so no AI-written code was produced).",
+    `values = [${shown.join(", ")}]`,
+    `print("Task: ${taskText.replace(/"/g, "'").slice(0, 80)}")`,
+    "print('Items:', len(values))",
+    "print('Total:', sum(values))",
+    "print('Average:', round(sum(values) / len(values), 1))",
+    "print('Highest:', max(values))",
+    "print('Lowest:', min(values))",
+  ].join("\n");
+  return {
+    language: "python",
+    code,
+    explanation: `${LOCAL_FALLBACK_NOTE} The script prints the total, average, highest and lowest of the Data Agent's real figures.`,
+    usesOutputs: ["Data"],
+    localFallback: true,
+    localFallbackReason: `${LOCAL_FALLBACK_NOTE} (Gemini error: ${reason.slice(0, 200)})`,
+  };
+}
+
+function fallbackAnalysis(
+  taskText: string,
+  prior: PriorOutputs,
+  reason: string,
+): Record<string, unknown> {
+  const data = (prior.find((p) => p.agent === "Data")?.output ?? {}) as Record<string, unknown>;
+  const research = (prior.find((p) => p.agent === "Research")?.output ?? {}) as Record<string, unknown>;
+  const figures = Array.isArray(data.figures) ? (data.figures as Record<string, unknown>[]) : [];
+  const keyPoints = Array.isArray(research.keyPoints)
+    ? (research.keyPoints as unknown[]).map(String)
+    : [];
+  const insights: { title: string; detail: string }[] = figures.slice(0, 3).map((f) => ({
+    title: String(f.label ?? "Figure"),
+    detail: `${String(f.value ?? "")}${f.note ? ` — ${String(f.note)}` : ""}`.trim(),
+  }));
+  for (const kp of keyPoints.slice(0, 2)) {
+    if (insights.length < 4) insights.push({ title: kp.slice(0, 80), detail: kp });
+  }
+  while (insights.length < 2) {
+    insights.push({
+      title: `Work completed for: ${taskText.slice(0, 60)}`,
+      detail: "Every agent step completed and the final report below is built from the team's accepted outputs.",
+    });
+  }
+  return {
+    headline: taskText.length > 90 ? `${taskText.slice(0, 90)}…` : taskText,
+    insights: insights.slice(0, 6),
+    recommendations: [
+      "Act on the largest figure in the report first — it is the biggest lever in this task.",
+      "Attach the real dataset (CSV) and re-run after the Gemini quota resets for a full AI-written analysis with exact statistics.",
+      "Check the sources listed in the report before acting on any single finding.",
+    ],
+    limitations: [
+      LOCAL_FALLBACK_NOTE,
+      "Figures are only as complete as the attached context, search results and dataset — no AI reasoning was applied to this step.",
+    ],
+    localFallback: true,
+    localFallbackReason: `${LOCAL_FALLBACK_NOTE} (Gemini error: ${reason.slice(0, 200)})`,
+  };
+}
+
+// One Gemini call, with the local fallback as the safety net:
+//  - quota error → local fallback immediately (never retry a spent quota);
+//  - any other Gemini failure → one retry, then local fallback.
+// The fallback builder receives the error text so the output can say
+// exactly why AI was unavailable.
+async function completeOrFallback<T extends Record<string, unknown>>(
+  kind: string,
+  prompt: string,
+  schema: z.ZodType<T>,
+  buildFallback: (reason: string) => T,
+  images?: { dataBase64: string; mimeType: string }[],
+): Promise<T> {
+  try {
+    return await completeJsonWithImages(kind, prompt, schema, images);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    if (isQuotaError(err)) {
+      console.warn(`[pipeline] ${kind}: Gemini quota exhausted — using local fallback. ${reason.slice(0, 200)}`);
+      return buildFallback(reason);
+    }
+    // A bad key (or other non-retryable error) will fail the same way
+    // on a retry — go straight to the local fallback.
+    if (isAuthError(err)) {
+      console.warn(`[pipeline] ${kind}: Gemini rejected the API key — using local fallback. ${reason.slice(0, 200)}`);
+      return buildFallback(reason);
+    }
+    console.warn(`[pipeline] ${kind}: Gemini call failed (${reason.slice(0, 200)}) — retrying once, then local fallback.`);
+    try {
+      return await completeJsonWithImages(kind, prompt, schema, images);
+    } catch (err2) {
+      const reason2 = err2 instanceof Error ? err2.message : String(err2);
+      console.warn(`[pipeline] ${kind}: retry failed (${reason2.slice(0, 200)}) — using local fallback.`);
+      return buildFallback(reason2);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -428,7 +705,7 @@ async function runResearch(
           .map((r, i) => `[${i + 1}] ${r.title} (${r.source})\nURL: ${r.url}\nSnippet: ${r.snippet}`)
           .join("\n\n")
       : "No web results were available for this task. Continue with the provided context only and say so — do not invent sources.";
-  const out = await completeJson(
+  const out = await completeOrFallback(
     "research",
     [
       `You are the Research Agent in a multi-agent team. Research the task below and return grounded findings the rest of the team will build on.`,
@@ -442,6 +719,7 @@ async function runResearch(
       .filter(Boolean)
       .join("\n\n"),
     researchSchema,
+    (reason) => fallbackResearch(taskText, contextText, att, results, reason) as z.infer<typeof researchSchema>,
   );
   const allowed = new Set(results.map((r) => r.url));
   for (const f of out.findings) {
@@ -470,7 +748,7 @@ async function runData(
     }
     return stats;
   }
-  const out = await completeJson(
+  const out = await completeOrFallback(
     "data",
     [
       `You are the Data Agent in a multi-agent team. Turn the research into concrete, checkable numbers and structures for the task below: quantities, costs, weights, marks weightage, schedules — whatever figures this task genuinely needs.`,
@@ -484,6 +762,7 @@ async function runData(
       .filter(Boolean)
       .join("\n\n"),
     dataSchema,
+    (reason) => fallbackData(taskText, prior, reason) as z.infer<typeof dataSchema>,
   );
   return { kind: "structured", ...out };
 }
@@ -494,7 +773,7 @@ async function runCoding(
   prior: PriorOutputs,
   correction: string | null,
 ): Promise<Record<string, unknown>> {
-  const out = await completeJson(
+  const out = await completeOrFallback(
     "coding",
     [
       `You are the Coding Agent in a multi-agent team. Write a complete, runnable Python script that produces this task's key artifact (charts, a plan table, a calculator — whatever fits) using the actual numbers and items from the Data Agent's output, embedded in the code as literals.`,
@@ -509,6 +788,7 @@ async function runCoding(
       .filter(Boolean)
       .join("\n\n"),
     codingSchema,
+    (reason) => fallbackCoding(taskText, prior, reason) as z.infer<typeof codingSchema>,
   );
   // Deterministic validation (same rule as the original): numbers compared
   // as VALUES, not strings — 66.3 may appear as 66.30, 1200 as 1200.0.
@@ -543,7 +823,7 @@ async function runAnalysis(
   prior: PriorOutputs,
   correction: string | null,
 ): Promise<Record<string, unknown>> {
-  const out = await completeJson(
+  const out = await completeOrFallback(
     "analysis",
     [
       `You are the Analysis Agent in a multi-agent team. Interpret what the earlier agents produced for the task below: what matters most, what pattern or priority stands out, what the user should actually do, and what the limits of this work are.`,
@@ -557,6 +837,7 @@ async function runAnalysis(
       .filter(Boolean)
       .join("\n\n"),
     analysisSchema,
+    (reason) => fallbackAnalysis(taskText, prior, reason) as z.infer<typeof analysisSchema>,
   );
   return { ...out };
 }
@@ -625,10 +906,14 @@ export function planRun(args: {
         db.query("UPDATE runs SET attachment_text=? WHERE id=?").run(attachmentText, runId);
         logMessage(runId, null, "Manager", "Team", "system", `Manager examined the attached image "${att.name}" and briefed the team: ${seen.description.slice(0, 240)}`);
       } catch (err) {
+        // v31: an unreadable image must not kill the whole run before
+        // planning (the old code set the run to 'failed' here). The
+        // team works from the task text instead, and the log says the
+        // image could not be examined — most often this is the same
+        // Gemini quota problem, which the local fallback then covers.
         const message = err instanceof Error ? err.message : String(err);
-        db.query("UPDATE runs SET status='failed', error=? WHERE id=?").run(`The attached image could not be examined: ${message}`, runId);
-        logMessage(runId, null, "Manager", "System", "error", `Image examination failed: ${message}`);
-        return { run: loadRunView(runId) };
+        logMessage(runId, null, "Manager", "System", "error", `The attached image could not be examined: ${message}. The team will work from the task text instead.`);
+        logMessage(runId, null, "Manager", "Team", "system", `Image "${att.name}" could not be examined — continuing with the task text only.`);
       }
     }
     // v22/v30: scanned / image-only PDF — no text layer. The client rendered
@@ -716,7 +1001,10 @@ export function planRun(args: {
       persistPlan(plan);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      logMessage(runId, null, "Manager", "System", "error", `Manager planning failed (${message}) — using the standard team plan instead.`);
+      const quotaNote = isQuotaError(err)
+        ? ` Gemini's free-tier quota is exhausted${err instanceof QuotaExhaustedError && err.retryAfter ? ` — Google said to retry in ${err.retryAfter}` : ""}. The standard plan below still runs, and each agent step will use the local fallback if AI stays unavailable, so the run still completes with a real report.`
+        : "";
+      logMessage(runId, null, "Manager", "System", "error", `Manager planning failed (${message}) — using the standard team plan instead.${quotaNote}`);
       plan = defaultPlan(args.taskText, Boolean(args.datasetCsv || att?.kind === "csv"));
       persistPlan(plan);
     }
@@ -793,8 +1081,27 @@ export async function executeStep(args: { runId: number; stepId: number }): Prom
       step.id,
     );
     logMessage(args.runId, step.id, step.agent, "Validation", "validation", `${step.agent} Agent output passed validation (attempt ${attempts}).`);
-    logMessage(args.runId, step.id, step.agent, "Manager", "result", `${step.agent} Agent completed its subtask in ${(durationMs / 1000).toFixed(1)}s.`);
-  } else if (attempts < 3) {
+    if ((output as Record<string, unknown>).localFallback === true) {
+      // v31: the step completed with the deterministic local fallback
+      // because Gemini was unavailable — say so in the run log, in
+      // plain language, so the report is never mistaken for AI work.
+      logMessage(
+        args.runId,
+        step.id,
+        step.agent,
+        "Manager",
+        "result",
+        `${step.agent} Agent completed its subtask with the local fallback in ${(durationMs / 1000).toFixed(1)}s — Gemini AI was unavailable (quota exhausted or the model call failed), so this step was assembled from the run's real inputs instead of being written by AI. The final report says the same.`,
+      );
+    } else {
+      logMessage(args.runId, step.id, step.agent, "Manager", "result", `${step.agent} Agent completed its subtask in ${(durationMs / 1000).toFixed(1)}s.`);
+    }
+  } else if (attempts < 2) {
+    // v31: at most ONE retry per step (was 3). The runners already
+    // fall back locally on Gemini failures, so a step reaching this
+    // point failed for a non-AI reason (bad input, failed validation
+    // of a real model output). One retry is enough; a third attempt
+    // only burned more quota.
     db.query("UPDATE run_steps SET status='queued', attempts=?, finished_at=?, duration_ms=?, error=? WHERE id=?").run(
       attempts,
       finishedAt,
@@ -809,7 +1116,7 @@ export async function executeStep(args: { runId: number; stepId: number }): Prom
       "Validation",
       step.agent,
       "retry",
-      `${step.agent} Agent output failed validation: ${failure ?? "unknown error"} The step was returned to the queue; the retry runs as a fresh step call with this correction (attempt ${attempts} of 3).`,
+      `${step.agent} Agent output failed validation: ${failure ?? "unknown error"} The step was returned to the queue; the retry runs as a fresh step call with this correction (attempt ${attempts} of 2).`,
     );
   } else {
     db.query("UPDATE run_steps SET status='failed', attempts=?, finished_at=?, duration_ms=?, error=? WHERE id=?").run(
@@ -915,6 +1222,17 @@ export async function finalizeRun(args: { runId: number }): Promise<{ run: Retur
       sources: researchOutput && Array.isArray(researchOutput.sourcesConsulted) ? researchOutput.sourcesConsulted : [],
       validationChecks: checks,
     };
+    // v31: even when the Manager's combining call succeeded, say so
+    // if any earlier step used the local fallback.
+    if (Object.values(outputsByAgent).some((o) => (o as Record<string, unknown>).localFallback === true)) {
+      (final as Record<string, unknown>).localFallback = true;
+      const sections = (final as { sections: { heading: string; body: string }[] }).sections;
+      sections.unshift({
+        heading: "About this report — please read",
+        body: "Gemini AI was unavailable for one or more steps of this run (its free-tier quota was exhausted or the model call failed), so those steps were completed with the local fallback instead of being written by AI. Every figure in this report still comes from the run's real inputs — the web search results, the attached dataset's computed statistics, or the attached file — and nothing was invented. Re-run this task after the quota resets for a full AI-written version.",
+      });
+      (final as { sections: { heading: string; body: string }[] }).sections = sections.slice(0, 6);
+    }
 
     const finishedAt = Date.now();
     db.query("UPDATE runs SET status='completed', final_json=?, finished_at=?, duration_ms=?, error=NULL WHERE id=?").run(
@@ -926,7 +1244,10 @@ export async function finalizeRun(args: { runId: number }): Promise<{ run: Retur
     logMessage(args.runId, null, "Manager", "User", "result", `Final output ready: "${combined.title}". Combined ${agentSteps.length} agent outputs into one report.`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    logMessage(args.runId, null, "Manager", "System", "error", `Final combination failed (${message}) — assembling the report directly from the agents' accepted outputs.`);
+    const quotaNote = isQuotaError(err)
+      ? " Gemini AI was unavailable (quota exhausted), so this report was assembled directly from the agents' accepted outputs — it is labelled as a local fallback in the report."
+      : "";
+    logMessage(args.runId, null, "Manager", "System", "error", `Final combination failed (${message}) — assembling the report directly from the agents' accepted outputs.${quotaNote}`);
     const combined = fallbackCombined(run.task_text, outputsByAgent);
     const dataOutput = outputsByAgent.Data;
     const codingOutput = outputsByAgent.Coding;

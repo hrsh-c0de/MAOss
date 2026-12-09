@@ -2309,11 +2309,26 @@ export function App() {
 
     for (const step of agentSteps()) {
       let guard = 0;
+      // v31: a step that already FAILED must still get one fresh
+      // executeStep call when the run is resumed — the server resets
+      // a failed run to 'running' and re-runs the step (with the
+      // local fallback if Gemini is still unavailable). The old code
+      // broke out of this loop as soon as it saw a failed run, so
+      // "Resume run" visibly did nothing. Allow exactly one retry of
+      // a failed step per drive, then stop if it fails again.
+      let failedStepRetried = false;
       while (guard < 8) {
         guard += 1;
         const latest = current.steps.find((s) => s.id === step.id);
         if (!latest || latest.status === "passed") break;
-        if (current.status === "failed") break;
+        if (current.status === "failed") {
+          if (latest.status === "failed" && !failedStepRetried) {
+            failedStepRetried = true;
+            // Fall through to the executeStep call below.
+          } else {
+            break;
+          }
+        }
 
         if (latest.status === "running") {
           // An earlier call is still working on this step on the server
@@ -5010,7 +5025,7 @@ export function App() {
               },
               {
                 q: "A run stopped halfway. What do I do?",
-                a: "Open it from Tasks or Recent Chats and tap Resume run. Steps that already passed are kept; the run continues from the first unfinished step. A run that stopped before planning finished can't be resumed — delete it and start again.",
+                a: "Open it from Tasks or Recent Chats and tap Resume run. Steps that already passed are kept; the run continues from the first unfinished step, and a step that failed gets one fresh attempt — if Gemini AI is still unavailable it completes with the local fallback instead, so the run still finishes with a real report.",
               },
               {
                 q: "Where do my runs and files live?",
