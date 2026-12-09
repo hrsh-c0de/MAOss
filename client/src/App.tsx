@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fileToBase64 } from "./attachments";
+import { HERO_GREEN_3D } from "./heroGreen3d";
 import {
 AlertTriangle,
 Check,
@@ -423,7 +424,7 @@ function statusLabel(status: string): string {
 // The theme key App currently has applied. Chart components read it to
 // get real color values for the active theme (see ChartCard); App updates
 // it on every render, before its children render.
-let activeThemeKey: ThemeKey = "amber";
+let activeThemeKey: ThemeKey = "green";
 
 // ---------------------------------------------------------------------------
 // Charts
@@ -437,7 +438,7 @@ function ChartCard({ chart, height = 210 }: { chart: ChartSpec; height?: number 
   const chartTokens = THEMES[activeThemeKey].tokens;
   const chartGrid = chartTokens["--border"] ?? "#7a5a1a";
   const chartTick = chartTokens["--dim"] ?? "#e8cfa0";
-  const chartBg = chartTokens["--surface"] ?? "#1e1404";
+  const chartBg = chartTokens["--surface"] ?? "#06231a";
   const chartText = chartTokens["--text"] ?? "#fff7e6";
   const chartCursor = `${chartTokens["--accent"] ?? "#2fe07a"}14`;
   return (
@@ -1270,22 +1271,19 @@ function SiteBackdrop3D() {
 }
 
 // ---------------------------------------------------------------------------
-// Landing hero 3D artwork — THEME-AWARE vector scene (v34 redesign).
-//
-// DIFFERENT scene from v32 (glass cube / diamond / rings) and v33
-// (aurora waves / torus / orb): this is a clean AI neural core — a
-// faceted glowing core with six orbiting agent nodes joined to it by
-// neural spokes, and two clean data streams flowing in. Minimal, clean
-// and abstract, meant to look stunning at 4K.
-// It is inline SVG drawn entirely from the active theme's CSS variables
-// (--bg, --surface, --surface-2, --accent, --accent-2, --data), which
-// Settings re-points live on <html>, so the waves, torus, orb and glow
-// all recolour instantly with every one of the 8 themes, and stay crisp
-// at 4K because they are vectors, not a stretched photo. No hex colour
-// literals anywhere in this component. Gradient ids are per-instance
-// (useId) because the artwork is used three times on one page.
-// Default view is Amber Dark with a green accent (THEMES.amber).
-// ---------------------------------------------------------------------------
+// Landing hero 3D artwork — v35: a REAL 3D render, not a flat drawing.
+// Generated as a high-resolution 3D render (client/src/heroGreen3d.ts, base64 data URI):
+// a glowing emerald-green glass AI neural core orb with six glossy orbiting
+// agent spheres on luminous rings, neural threads, volumetric green light,
+// soft shadows, gloss and a reflective dark-green floor — depth, perspective
+// and volume a flat SVG could never give. The image is dark green to match
+// the Emerald Dark default exactly. It is a raster image, so unlike the v34
+// SVG it does NOT recolour per theme — that is a deliberate trade-off Harsh
+// chose: looking truly 3D matters more than the hero recoluring. The REST
+// of the site (top bar, sidebar, buttons, agents, charts, login, Tasks,
+// Settings) still follows the chosen theme. A subtle green tint overlay in
+// theme.css (.hero-art-3d) keeps the render sitting inside the page palette.
+// Used in three places: landing hero, final-report banner, "No run selected".
 function HeroArt3D({
   className,
   style,
@@ -1295,108 +1293,15 @@ function HeroArt3D({
   style?: React.CSSProperties;
   ariaHidden?: boolean;
 }) {
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const bgId = `hero-bg-${uid}`;
-  const glowId = `hero-glow-${uid}`;
-  const coreId = `hero-core-${uid}`;
-  const streamId = `hero-stream-${uid}`;
   return (
-    <svg
-      viewBox="0 0 960 640"
-      preserveAspectRatio="xMidYMid slice"
+    <img
+      src={HERO_GREEN_3D}
+      alt=""
+      aria-hidden={ariaHidden}
       className={className}
       style={style}
-      aria-hidden={ariaHidden}
-      role="presentation"
-    >
-      <defs>
-        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" style={{ stopColor: "var(--surface-2)" }} />
-          <stop offset="55%" style={{ stopColor: "var(--surface)" }} />
-          <stop offset="100%" style={{ stopColor: "var(--bg)" }} />
-        </linearGradient>
-        <radialGradient id={glowId} cx="0.5" cy="0.47" r="0.6">
-          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.38 }} />
-          <stop offset="100%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0 }} />
-        </radialGradient>
-        <radialGradient id={coreId} cx="0.38" cy="0.32" r="0.8">
-          <stop offset="0%" style={{ stopColor: "var(--accent-2)" }} />
-          <stop offset="55%" style={{ stopColor: "var(--accent)" }} />
-          <stop offset="100%" style={{ stopColor: "var(--accent)", stopOpacity: 0.6 }} />
-        </radialGradient>
-        <linearGradient id={streamId} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" style={{ stopColor: "var(--accent)", stopOpacity: 0.15 }} />
-          <stop offset="50%" style={{ stopColor: "var(--accent-2)" }} />
-          <stop offset="100%" style={{ stopColor: "var(--data)", stopOpacity: 0.15 }} />
-        </linearGradient>
-      </defs>
-      <rect width="960" height="640" fill={`url(#${bgId})`} />
-      <rect width="960" height="640" fill={`url(#${glowId})`} />
-      {/* Sparse particle field — a few dots only, the scene stays clean */}
-      <g fill="var(--accent-2)">
-        <circle cx="120" cy="120" r="3" opacity="0.7" />
-        <circle cx="230" cy="80" r="2" opacity="0.45" />
-        <circle cx="840" cy="110" r="3" opacity="0.6" />
-        <circle cx="880" cy="480" r="2.5" opacity="0.5" />
-        <circle cx="90" cy="500" r="2" opacity="0.4" />
-        <circle cx="760" cy="560" r="2" opacity="0.4" />
-      </g>
-      {/* Clean data streams flowing into the core from both sides */}
-      <g fill="none" strokeLinecap="round">
-        <path d="M-20 240 C 180 200, 300 260, 430 300" stroke={`url(#${streamId})`} strokeWidth="2.5" opacity="0.85" />
-        <path d="M980 400 C 800 440, 680 380, 530 300" stroke={`url(#${streamId})`} strokeWidth="2.5" opacity="0.85" />
-        <path d="M-20 420 C 200 460, 320 400, 440 320" stroke="var(--accent)" strokeWidth="1.5" opacity="0.4" />
-        <path d="M980 220 C 780 180, 660 240, 520 280" stroke="var(--data)" strokeWidth="1.5" opacity="0.4" />
-      </g>
-      {/* Neural spokes: core to each of the six agent nodes */}
-      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.45" fill="none">
-        <path d="M480 300 L 770 240" />
-        <path d="M480 300 L 700 410" />
-        <path d="M480 300 L 560 430" />
-        <path d="M480 300 L 300 390" />
-        <path d="M480 300 L 210 260" />
-        <path d="M480 300 L 330 170" />
-      </g>
-      {/* Orbit rings around the core */}
-      <g fill="none" transform="rotate(-12 480 300)">
-        <ellipse cx="480" cy="300" rx="305" ry="112" stroke="var(--accent-2)" strokeWidth="2" opacity="0.7" />
-        <ellipse cx="480" cy="300" rx="240" ry="86" stroke="var(--accent)" strokeWidth="1.5" opacity="0.45" />
-        <ellipse cx="480" cy="300" rx="305" ry="112" fill="var(--accent)" fillOpacity="0.04" />
-      </g>
-      {/* The AI core: faceted neural core with a bright centre */}
-      <circle cx="480" cy="300" r="98" fill="var(--accent)" fillOpacity="0.07" />
-      <circle cx="480" cy="300" r="74" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.85" />
-      <polygon
-        points="538,300 509,350 451,350 422,300 451,250 509,250"
-        fill={`url(#${coreId})`}
-        stroke="var(--accent-2)"
-        strokeWidth="2"
-      />
-      <circle cx="480" cy="300" r="26" fill="var(--accent-2)" opacity="0.95" />
-      <circle cx="462" cy="282" r="7" fill="var(--accent-2)" opacity="0.7" />
-      {/* Six agent nodes on the orbit — Manager, Research, Data, Coding, Analysis, Validation */}
-      <g>
-        <circle cx="770" cy="240" r="17" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
-        <circle cx="770" cy="240" r="9" fill="var(--accent)" />
-        <circle cx="700" cy="410" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
-        <circle cx="700" cy="410" r="8" fill="var(--accent-2)" />
-        <circle cx="560" cy="430" r="14" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.8" />
-        <circle cx="560" cy="430" r="7" fill="var(--data)" />
-        <circle cx="300" cy="390" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
-        <circle cx="300" cy="390" r="8" fill="var(--accent)" />
-        <circle cx="210" cy="260" r="14" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.8" />
-        <circle cx="210" cy="260" r="7" fill="var(--accent-2)" />
-        <circle cx="330" cy="170" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
-        <circle cx="330" cy="170" r="8" fill="var(--data)" />
-      </g>
-      {/* Small data dots riding the streams */}
-      <g fill="var(--accent-2)">
-        <circle cx="250" cy="232" r="4" opacity="0.9" />
-        <circle cx="710" cy="408" r="4" opacity="0.9" />
-        <circle cx="180" cy="438" r="3" opacity="0.7" />
-        <circle cx="790" cy="202" r="3" opacity="0.7" />
-      </g>
-    </svg>
+      draggable={false}
+    />
   );
 }
 
@@ -1420,16 +1325,17 @@ type View =
 
 type ThemeKey = "amber" | "matte" | "ocean" | "steel" | "pink" | "purple" | "green" | "navy";
 
-const THEME_KEYS: ThemeKey[] = ["amber", "green", "matte", "ocean", "steel", "pink", "purple", "navy"];
+const THEME_KEYS: ThemeKey[] = ["green", "amber", "matte", "ocean", "steel", "pink", "purple", "navy"];
 
 // Every theme re-points the WHOLE token set — page background, surfaces,
 // borders, text, accents, the page washes behind everything and the glow
 // orbs — so picking one in Settings re-skins the entire app, not just the
 // accent color. The green and navy themes are dark themes with deep dark
 // backgrounds; pink and purple are dark too, in their own hues.
-// Amber Dark with a green accent is the site default: it is the base
-// palette in theme.css (:root) and the fallback when a visitor has no
-// saved theme, so everyone opening the site lands on amber + green.
+// Emerald Dark green is the site default: it is the base palette in
+// theme.css (:root) and the fallback when a visitor has no saved theme,
+// so everyone opening the site lands on fully dark green. Amber Dark
+// remains available in Settings as a separate theme choice.
 const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }> = {
   amber: {
     label: "Amber Dark",
@@ -1737,26 +1643,27 @@ export function App() {
         const p = JSON.parse(raw) as Partial<WorkspaceSettings>;
         let shade: ThemeKey = THEME_KEYS.includes(p.shade as ThemeKey)
           ? (p.shade as ThemeKey)
-          : "amber";
-        // v34 default reset — WHY the colour kept sticking: v33 only
-        // migrated browsers whose saved theme was Ocean Bright. Any
-        // other saved theme (Emerald Dark / green, Electric Blue, or
-        // any theme Harsh or a live test picked earlier) survived every
-        // deploy, because mao.settings in localStorage always wins over
-        // the :root palette and the "amber" fallback, which only apply
-        // when there is NO saved theme at all. So on v34's first load
-        // in a browser, force the saved theme back to Amber Dark +
-        // green once, whatever it was, and remember that with
-        // mao.themeDefaultV34. After that flag is set, picking any
-        // theme in Settings sticks — this reset runs exactly once.
+          : "green";
+        // v35 default reset — WHY the colour kept sticking: v34's
+        // one-time flag (mao.themeDefaultV34) already ran in browsers
+        // that saw v34, so it will never fire again, and any saved
+        // theme (Amber Dark, Ocean Bright, Electric Blue, or any theme
+        // Harsh or a live test picked earlier) survives every deploy,
+        // because mao.settings in localStorage always wins over the
+        // :root palette and the "green" fallback, which only apply
+        // when there is NO saved theme at all. So on v35's first load
+        // in a browser, force the saved theme back to Emerald Dark
+        // green once, whatever it was, and remember that with the NEW
+        // flag mao.themeDefaultV35. After that flag is set, picking
+        // any theme in Settings sticks — this reset runs exactly once.
         try {
-          if (localStorage.getItem("mao.themeDefaultV34") !== "1") {
-            shade = "amber";
-            localStorage.setItem("mao.themeDefaultV34", "1");
+          if (localStorage.getItem("mao.themeDefaultV35") !== "1") {
+            shade = "green";
+            localStorage.setItem("mao.themeDefaultV35", "1");
           }
         } catch {
           // Storage unavailable — the default below still applies.
-          shade = "amber";
+          shade = "green";
         }
         return {
           name: typeof p.name === "string" && p.name.trim() ? p.name : "My Workspace",
@@ -1773,7 +1680,7 @@ export function App() {
     }
     return {
       name: "My Workspace",
-      shade: "amber",
+      shade: "green",
       reduceMotion: false,
       notifyTaskUpdates: true,
       notifyProductUpdates: true,
@@ -4937,7 +4844,7 @@ export function App() {
               })}
             </div>
             <p className="mt-2 text-[13px] text-[var(--dim)]">
-              Amber Dark with a green accent is the site default everyone starts on. Any theme applies to the whole app at once — background, panels, buttons, charts and glows — and your choice is saved on this device.
+              Emerald Dark green is the site default everyone starts on — the whole page is dark green. Any theme applies to the whole app at once — background, panels, buttons, charts and glows — and your choice is saved on this device.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm">

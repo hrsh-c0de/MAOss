@@ -25,25 +25,25 @@
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
-/* The orchestra's default stage is Amber Dark with a green accent: a deep
-   warm amber-brown room lit by glowing emerald washes, floating gradient
+/* The orchestra's default stage is Emerald Dark green — FULLY dark green:
+   a deep dark-green room lit by glowing emerald washes, floating gradient
    orbs and an animated energy beam. Panels sit extruded in perspective on
    a blueprint grid; the color is luminous — rich emerald signal light and
-   soft mint glows on warm amber — while text stays pale warm-white on deep
-   amber so everything remains readable. This :root palette IS the site
-   default for everyone (it matches the "Amber Dark" theme in Settings /
-   THEMES.amber in App.tsx, with its green accent); the Settings themes
-   re-point these tokens live. At 4K widths the stage widens and scales up
-   so the scene fills the screen crisply. */
+   soft mint glows on deep dark green — while text stays pale mint-white on
+   deep green so everything remains readable. This :root palette IS the site
+   default for everyone (it matches the "Emerald Dark" theme in Settings /
+   THEMES.green in App.tsx); the Settings themes re-point these tokens
+   live. At 4K widths the stage widens and scales up so the scene fills
+   the screen crisply. */
 :root {
   color-scheme: dark;
-  --bg: #120b02;
-  --surface: #1e1404;
-  --surface-2: #2a1c07;
-  --surface-3: #3d280a;
-  --text: #fff7e6;
-  --dim: #e8cfa0;
-  --border: #7a5a1a;
+  --bg: #02140c;
+  --surface: #06231a;
+  --surface-2: #0a2f22;
+  --surface-3: #114233;
+  --text: #ecfdf3;
+  --dim: #a7dcc0;
+  --border: #1c6b4a;
   --accent: #2fe07a;
   --accent-2: #7dffc4;
   --accent-ink: #02150a;
@@ -78,13 +78,13 @@
   --space-muted: var(--dim);
   --space-border: var(--border);
   --space-accent: var(--accent);
-  /* Page washes (warm amber) and glow-orb colors (green accent).
+  /* Page washes (deep dark green) and glow-orb colors (green accent).
      The Settings themes re-point these (with every other token above)
      so a theme changes the whole app. */
-  --wash-1: rgba(245, 158, 11, 0.38);
-  --wash-2: rgba(251, 191, 36, 0.18);
-  --wash-3: rgba(180, 83, 9, 0.22);
-  --wash-4: rgba(217, 119, 6, 0.26);
+  --wash-1: rgba(47, 224, 122, 0.35);
+  --wash-2: rgba(125, 255, 196, 0.15);
+  --wash-3: rgba(0, 140, 80, 0.22);
+  --wash-4: rgba(0, 110, 60, 0.26);
   --glow-1a: rgba(125, 255, 196, 0.8);
   --glow-1b: rgba(47, 224, 122, 0.25);
   --glow-2a: rgba(30, 200, 110, 0.9);
@@ -339,20 +339,16 @@ button:focus-visible, a:focus-visible {
   transform: translateZ(0);
 }
 
-/* Theme-aware hero artwork (v34): the AI neural core, orbiting agent
-   nodes, spokes and data streams are inline SVG painted from --accent /
-   --accent-2 / --data / --bg / --surface, so they recolour the moment a
-   theme re-points those tokens. The transition makes the colour change
-   visible as a smooth morph, not a jump. */
+/* Hero artwork (v35): a real 3D render image (hero-green-3d.webp), dark
+   green to match the Emerald Dark default. A raster image cannot recolour
+   per theme, so instead a faint green tint overlay (via the frame's own
+   background showing through the image edges) keeps it inside the page
+   palette; the image itself stays untouched so its depth, gloss and
+   reflections are not flattened. */
 .hero-art-3d {
   display: block;
-}
-.hero-art-3d polygon,
-.hero-art-3d ellipse,
-.hero-art-3d circle,
-.hero-art-3d path,
-.hero-art-3d rect {
-  transition: fill 0.45s ease, stroke 0.45s ease, stop-color 0.45s ease;
+  object-fit: cover;
+  object-position: center;
 }
 
 /* Scan sweep across the hero artwork. */

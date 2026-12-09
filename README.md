@@ -60,13 +60,13 @@ database) that do not exist outside Muse. This folder replaces them:
 - **Settings:** editable display name, notification switches,
   workspace name, Danger zone (Delete all runs, Delete workspace —
   both are red because they permanently delete data), 8 themes with
-  **Amber Dark with a green accent as the default**, applied to the whole site
+  **Emerald Dark green as the default — the whole page fully dark green**, applied to the whole site
   including the top Platform bar.
 - **Navigation:** sidebar with Workspace, Tasks (counters + search +
   filters), Conversations (working New Chat, search), Settings,
   Help/FAQ, Recent Chats, ⌘K search, and suggestion cards (Research a
   topic, Summarize a document, Analyze data, Create a learning plan).
-- **Design:** classic clean 3D AI landing (neural core, six orbiting agent nodes), Amber Dark + green default, crisp at 4K,
+- **Design:** classic clean 3D AI landing (real 3D render hero: glowing green glass neural core orb, six orbiting agent spheres), Emerald Dark green default, crisp at 4K,
   responsive on desktop and phone. Contact "Open in email app" opens
   your device's mail app (`mailto:`).
 
