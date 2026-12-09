@@ -1,7 +1,9 @@
 // Google Gemini client (replaces ctx.inference from the Muse app).
 // API key comes ONLY from the GEMINI_API_KEY environment variable —
-// never hardcode a key. Model defaults to gemini-2.0-flash (free tier);
-// override with GEMINI_MODEL.
+// never hardcode a key. Model defaults to gemini-3.8-flash;
+// override with GEMINI_MODEL. gemini-2.0-flash was retired (1 Jun 2026)
+// and returns 404 "no longer available", which used to kill every run
+// at Manager planning — see the fallback in completeJsonWithImages below.
 //
 // MOCK_AI=1 is a LOCAL-TEST-ONLY stub: it returns deterministic canned
 // outputs so the pipeline can be tested end-to-end without a real key.
@@ -10,7 +12,15 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { z } from "zod";
 
-export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+// Fallback if the configured model is retired / returns 404.
+// gemini-3.6-flash is Google's official replacement for gemini-2.0-flash.
+export const GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
+
+function isModelNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /404|not found|no longer available|models\/.*is not (available|found)|not supported/i.test(msg);
+}
 export const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
 
 function mockOutput(kind: string, prompt = ""): Record<string, unknown> {
@@ -131,16 +141,34 @@ export async function completeJsonWithImages<T>(
     );
   }
   const ai = new GoogleGenerativeAI(key);
-  const model = ai.getGenerativeModel({
-    model: GEMINI_MODEL,
-    generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
-  });
   const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: prompt }];
   for (const image of images ?? []) {
     parts.push({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } });
   }
-  const result = await model.generateContent({ contents: [{ role: "user", parts }] });
-  const text = result.response.text();
+  async function generateWith(modelName: string): Promise<string> {
+    const model = ai.getGenerativeModel({
+      model: modelName,
+      generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+    });
+    const result = await model.generateContent({ contents: [{ role: "user", parts }] });
+    return result.response.text();
+  }
+  let text: string;
+  try {
+    text = await generateWith(GEMINI_MODEL);
+  } catch (err) {
+    // Retired-model resilience: if the configured model is gone (404 /
+    // "no longer available"), retry once with the fallback model instead
+    // of failing the whole run at Manager planning.
+    if (GEMINI_MODEL !== GEMINI_FALLBACK_MODEL && isModelNotFoundError(err)) {
+      console.warn(
+        `[gemini] Model ${GEMINI_MODEL} unavailable (${err instanceof Error ? err.message.slice(0, 200) : err}); falling back to ${GEMINI_FALLBACK_MODEL}. Update GEMINI_MODEL in Render → Environment.`,
+      );
+      text = await generateWith(GEMINI_FALLBACK_MODEL);
+    } else {
+      throw err;
+    }
+  }
   const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   let parsed: unknown;
   try {

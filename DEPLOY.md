@@ -59,10 +59,17 @@ not your GitHub password.)
 3. Click **Apply** — it creates the Web Service for you
 4. Go to the service → **Environment** → add:
    - `GEMINI_API_KEY` = your Gemini key (paste the real key here, in Render only)
-   - `GEMINI_MODEL` = `gemini-2.0-flash` (already in render.yaml)
+   - `GEMINI_MODEL` = `gemini-3.8-flash` (already in render.yaml)
    - `RESEND_API_KEY` = your Resend key (https://resend.com → API Keys)
    - `OTP_EMAIL_FROM` = a verified sender, e.g. `Orchestra <login@example.com>`
-5. Wait for the deploy to finish, then open the `https://multi-agent-orchestra.onrender.com` link Render shows.
+5. Wait for the deploy to finish, then open the `https://maoss.onrender.com` link Render shows.
+
+> **IMPORTANT — existing deploys:** if Render already has `GEMINI_MODEL` set
+> to the retired `gemini-2.0-flash` in Environment, that value **overrides**
+> the code default. Change it to `gemini-3.8-flash` in Render → Environment
+> and redeploy, or runs will still fail at Manager planning. As a safety
+> net, the server now retries once with `gemini-3.6-flash` if the configured
+> model returns 404 / "no longer available" (and logs the fallback).
 
 ### Way B — Manual Web Service
 
@@ -74,7 +81,7 @@ not your GitHub password.)
    - Build/start come from the Dockerfile — leave the commands blank
 3. **Environment** → Add:
    - `GEMINI_API_KEY` = your Gemini key
-   - `GEMINI_MODEL` = `gemini-2.0-flash`
+   - `GEMINI_MODEL` = `gemini-3.8-flash`
    - `RESEND_API_KEY` = your Resend key
    - `OTP_EMAIL_FROM` = a verified sender, e.g. `Orchestra <login@example.com>`
    - (Optional) `TAVILY_API_KEY` = your Tavily key, only if you have one

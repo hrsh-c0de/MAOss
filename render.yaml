@@ -13,7 +13,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.0-flash
+        value: gemini-3.8-flash
       # Optional: better web search for the Research agent.
       # Leave unset to use free DuckDuckGo search.
       - key: TAVILY_API_KEY
