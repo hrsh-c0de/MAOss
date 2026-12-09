@@ -9,6 +9,7 @@ import { attachmentInputSchema, deleteRun, executeStep, finalizeRun, getRun, lis
 import {
   createConversation,
   deleteConversation,
+  getOtpDelivery,
   getSession,
   listConversations,
   requestOtp,
@@ -105,13 +106,17 @@ const server = Bun.serve({
             return json(deleteRun(args));
           }
           case "/api/requestOtp": {
-            const args = z.object({ identifier: z.string().trim().min(3).max(120), kind: z.enum(["email", "phone"]) }).parse(body);
-            return json(requestOtp(args));
+            const args = z.object({ identifier: z.string().trim().min(3).max(120), kind: z.literal("email") }).parse(body);
+            return json(await requestOtp(args));
+          }
+          case "/api/getOtpDelivery": {
+            const args = z.object({ identifier: z.string().trim().min(3).max(120), kind: z.literal("email") }).parse(body);
+            return json(getOtpDelivery(args));
           }
           case "/api/verifyOtp": {
             const args = z.object({
               identifier: z.string().trim().min(3).max(120),
-              kind: z.enum(["email", "phone"]),
+              kind: z.literal("email"),
               code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code."),
               name: z.string().trim().max(60).nullable().optional(),
             }).parse(body);

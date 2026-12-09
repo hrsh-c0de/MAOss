@@ -1,9 +1,15 @@
 // Accounts, OTP sign-in, conversations and the voice assistant —
-// standalone equivalents of the Muse v20 actions. No email/SMS provider
-// is connected, so requestOtp returns the 6-digit code for display in the
-// sign-in box (clearly labelled "demo" by the client). Codes and session
-// tokens are stored only as SHA-256 hashes; codes expire in 10 minutes,
-// sessions in 30 days.
+// standalone equivalents of the Muse v30 actions.
+// v30 login: name + email address only — no phone number, no password.
+// The 6-digit code is sent privately to the email address entered via
+// Resend (RESEND_API_KEY + OTP_EMAIL_FROM, read from environment
+// variables only, never hard-coded). The code is NEVER returned to the
+// client and never shown on screen. If no Resend key is configured,
+// requestOtp reports delivery "not_configured" and no usable code is
+// created — the sign-in box says so instead of pretending a code went
+// out. There is no Muse-assistant delivery route on a standalone server.
+// Codes and session tokens are stored only as SHA-256 hashes; codes
+// expire in 10 minutes, sessions in 30 days.
 
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -20,19 +26,45 @@ function sha256(text: string): string {
 function randomHex(bytes: number): string {
   return randomBytes(bytes).toString("hex");
 }
-function normalizeIdentifier(raw: string, kind: "email" | "phone"): string {
-  const value = raw.trim();
-  if (kind === "email") return value.toLowerCase();
-  const digits = value.replace(/[^\d+]/g, "");
-  return digits.startsWith("+") ? digits : `+${digits.replace(/^0+/, "")}`;
+function normalizeIdentifier(raw: string, kind: "email"): string {
+  return raw.trim().toLowerCase();
 }
-function identifierValid(identifier: string, kind: "email" | "phone"): boolean {
-  if (kind === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
-  return /^\+?\d{7,15}$/.test(identifier);
+function identifierValid(identifier: string, kind: "email"): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
+}
+
+function resendConfig(): { apiKey: string; from: string } | null {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.OTP_EMAIL_FROM?.trim();
+  return apiKey && from ? { apiKey, from } : null;
+}
+
+async function sendCodeByEmail(identifier: string, code: string): Promise<{ status: "sent" | "failed"; reason: string | null }> {
+  const cfg = resendConfig();
+  if (!cfg) return { status: "failed", reason: null };
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: cfg.from,
+        to: [identifier],
+        subject: "Your Multi-Agent Orchestra sign-in code",
+        text: `Your one-time sign-in code is ${code}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+      }),
+    });
+    if (!res.ok) return { status: "failed", reason: `The email provider rejected the send (HTTP ${res.status}).` };
+    return { status: "sent", reason: null };
+  } catch {
+    return { status: "failed", reason: "The email provider could not be reached." };
+  }
 }
 type AccountRow = { id: number; identifier: string; kind: string; name: string | null };
 function accountView(a: AccountRow) {
-  return { name: a.name, identifier: a.identifier, kind: a.kind as "email" | "phone" };
+  return { name: a.name, identifier: a.identifier, kind: "email" as const };
 }
 function accountByToken(token: string): AccountRow | null {
   const tokenHash = sha256(token);
@@ -44,31 +76,62 @@ function accountByToken(token: string): AccountRow | null {
   return acc ?? null;
 }
 
-export function requestOtp(args: { identifier: string; kind: "email" | "phone" }) {
+export async function requestOtp(args: { identifier: string; kind: "email" }) {
   const identifier = normalizeIdentifier(args.identifier, args.kind);
   if (!identifierValid(identifier, args.kind)) {
-    throw new Error(
-      args.kind === "email"
-        ? "Enter a valid email address."
-        : "Enter a valid phone number with country code, e.g. +91 98XXX XXXXX.",
-    );
+    throw new Error("Enter a valid email address.");
+  }
+  // No email provider configured: no code is created or sent. The client
+  // shows this as a calm notice with "Continue without signing in".
+  if (!resendConfig()) {
+    return { ok: true as const, delivery: "not_configured" as const, expiresInMinutes: OTP_TTL_MS / 60000 };
   }
   const rand = Math.floor(100000 + Math.random() * 900000);
   const code = String(rand);
   const codeHash = sha256(`${identifier}:${code}`);
+  const sent = await sendCodeByEmail(identifier, code);
+  if (sent.status === "failed") {
+    throw new Error(
+      `The verification code could not be sent. ${sent.reason ?? ""} Check the email address and try again.`,
+    );
+  }
   db.query("UPDATE otp_codes SET consumed = 1 WHERE identifier = ?").run(identifier);
-  db.query("INSERT INTO otp_codes (identifier, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?)").run(
-    identifier,
-    codeHash,
-    Date.now() + OTP_TTL_MS,
-    Date.now(),
-  );
-  return { ok: true as const, demoCode: code, expiresInMinutes: OTP_TTL_MS / 60000 };
+  const ins = db
+    .query(
+      "INSERT INTO otp_codes (identifier, code_hash, expires_at, created_at, delivery_status, delivery_channel) VALUES (?, ?, ?, ?, 'sent', 'Email (Resend)')",
+    )
+    .run(identifier, codeHash, Date.now() + OTP_TTL_MS, Date.now());
+  void ins;
+  return { ok: true as const, delivery: "sent" as const, expiresInMinutes: OTP_TTL_MS / 60000 };
+}
+
+export function getOtpDelivery(args: { identifier: string; kind: "email" }) {
+  const identifier = normalizeIdentifier(args.identifier, args.kind);
+  const row = db
+    .query("SELECT * FROM otp_codes WHERE identifier = ? ORDER BY id DESC LIMIT 1")
+    .get(identifier) as
+    | { delivery_status: string | null; delivery_channel: string | null; delivery_note: string | null; consumed: number; expires_at: number }
+    | undefined;
+  if (!row || row.consumed === 1 || !row.delivery_status) {
+    return { status: "none" as const, channel: null as string | null, note: null as string | null };
+  }
+  if (row.delivery_status === "sending" && row.expires_at < Date.now()) {
+    return {
+      status: "failed" as const,
+      channel: row.delivery_channel,
+      note: "The code expired before its delivery was confirmed, so it can no longer be used. Resend to get a fresh code.",
+    };
+  }
+  return {
+    status: row.delivery_status as "sending" | "sent" | "failed",
+    channel: row.delivery_channel,
+    note: row.delivery_note,
+  };
 }
 
 export function verifyOtp(args: {
   identifier: string;
-  kind: "email" | "phone";
+  kind: "email";
   code: string;
   name?: string | null;
 }) {

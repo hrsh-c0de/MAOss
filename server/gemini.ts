@@ -112,6 +112,15 @@ export async function completeJson<T>(
   schema: z.ZodType<T>,
   image?: { dataBase64: string; mimeType: string },
 ): Promise<T> {
+  return completeJsonWithImages(kind, prompt, schema, image ? [image] : undefined);
+}
+
+export async function completeJsonWithImages<T>(
+  kind: string,
+  prompt: string,
+  schema: z.ZodType<T>,
+  images?: { dataBase64: string; mimeType: string }[],
+): Promise<T> {
   if (process.env.MOCK_AI === "1") {
     return schema.parse(mockOutput(kind, prompt)) as T;
   }
@@ -127,7 +136,9 @@ export async function completeJson<T>(
     generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
   });
   const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: prompt }];
-  if (image) parts.push({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } });
+  for (const image of images ?? []) {
+    parts.push({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } });
+  }
   const result = await model.generateContent({ contents: [{ role: "user", parts }] });
   const text = result.response.text();
   const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();

@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   expires_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   consumed INTEGER NOT NULL DEFAULT 0,
+  delivery_status TEXT,
+  delivery_channel TEXT,
+  delivery_note TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -102,3 +105,13 @@ try {
   /* first run creates the table fresh — column is added in the CREATE below */
 }
 
+
+// v30: OTP delivery tracking columns on databases created before v30.
+try {
+  const cols = db.query("PRAGMA table_info(otp_codes)").all() as { name: string }[];
+  for (const col of ["delivery_status", "delivery_channel", "delivery_note"]) {
+    if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE otp_codes ADD COLUMN ${col} TEXT`);
+  }
+} catch {
+  /* first run creates the table fresh with the columns above */
+}

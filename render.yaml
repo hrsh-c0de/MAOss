@@ -1,12 +1,11 @@
 # Render Blueprint — deploy with: Render Dashboard → New → Blueprint → connect the repo.
-# Or: New → Web Service → pick the repo, Bun environment, and the commands below.
+# Or: New → Web Service → pick the repo, choose Docker, and the Dockerfile below.
 services:
   - type: web
     name: multi-agent-orchestra
-    env: bun
+    runtime: docker
+    dockerfilePath: Dockerfile
     plan: free
-    buildCommand: bun install && bun run build
-    startCommand: bun run start
     healthCheckPath: /
     envVars:
       - key: NODE_ENV
@@ -18,4 +17,10 @@ services:
       # Optional: better web search for the Research agent.
       # Leave unset to use free DuckDuckGo search.
       - key: TAVILY_API_KEY
+        sync: false
+      # Email sign-in codes (v30): Resend sends the 6-digit code to the
+      # email the user entered. Without these, no code can be sent.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OTP_EMAIL_FROM
         sync: false

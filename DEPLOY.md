@@ -1,4 +1,7 @@
-# Deploy Multi-Agent Orchestra to Render — exact steps
+# Deploy Multi-Agent Orchestra v30 to Render — exact steps
+
+This folder is the standalone v30 build. It is **not deployed or live
+yet** — the steps below are what makes it live. Do them in order.
 
 ## What you need first (Harsh does these)
 
@@ -6,7 +9,7 @@
    Muse cannot create a GitHub repo (GitHub returns 403 for the
    integration), so Harsh must do this one in the browser:
    - Go to https://github.com/new
-   - Repository name: `multi-agent-orchestra`
+   - Repository name: `MAOss` (Harsh already created `hrsh-c0de/MAOss` — push there instead of making a new repo)
    - Visibility: Public (or Private — Render can deploy private repos too)
    - Do **not** tick "Add a README" — the folder already has one
    - Click **Create repository**
@@ -29,7 +32,7 @@ git add .
 ```
 
 ```
-git commit -m "Multi-Agent Orchestra — standalone Render version"
+git commit -m "Multi-Agent Orchestra v30 — standalone Render version"
 ```
 
 ```
@@ -37,7 +40,7 @@ git branch -M main
 ```
 
 ```
-git remote add origin https://github.com/hrsh-c0de/multi-agent-orchestra.git
+git remote add origin https://github.com/hrsh-c0de/MAOss.git
 ```
 
 ```
@@ -52,11 +55,13 @@ not your GitHub password.)
 ### Way A — Blueprint (easiest, uses render.yaml)
 
 1. Render Dashboard → **New +** → **Blueprint**
-2. Connect the `multi-agent-orchestra` repo, Render reads `render.yaml`
+2. Connect the `multi-agent-orchestra` repo, Render reads `render.yaml` (Docker runtime — the old `env: bun` Blueprint was rejected by Render)
 3. Click **Apply** — it creates the Web Service for you
 4. Go to the service → **Environment** → add:
    - `GEMINI_API_KEY` = your Gemini key (paste the real key here, in Render only)
    - `GEMINI_MODEL` = `gemini-2.0-flash` (already in render.yaml)
+   - `RESEND_API_KEY` = your Resend key (https://resend.com → API Keys)
+   - `OTP_EMAIL_FROM` = a verified sender, e.g. `Orchestra <login@example.com>`
 5. Wait for the deploy to finish, then open the `https://multi-agent-orchestra.onrender.com` link Render shows.
 
 ### Way B — Manual Web Service
@@ -64,19 +69,20 @@ not your GitHub password.)
 1. Render Dashboard → **New +** → **Web Service** → connect the repo
 2. Settings:
    - **Name:** `multi-agent-orchestra`
-   - **Environment:** `Bun`
+   - **Environment:** `Docker` (the list has no Bun option — use Docker; the repo's Dockerfile builds it)
    - **Plan:** Free
-   - **Build Command:** `bun install && bun run build`
-   - **Start Command:** `bun run start`
+   - Build/start come from the Dockerfile — leave the commands blank
 3. **Environment** → Add:
    - `GEMINI_API_KEY` = your Gemini key
    - `GEMINI_MODEL` = `gemini-2.0-flash`
+   - `RESEND_API_KEY` = your Resend key
+   - `OTP_EMAIL_FROM` = a verified sender, e.g. `Orchestra <login@example.com>`
    - (Optional) `TAVILY_API_KEY` = your Tavily key, only if you have one
 4. Click **Create Web Service** and wait for the first deploy.
 
 ## Check it worked
 
-1. Open the Render link. You should see the dark navy control deck.
+1. Open the Render link. You should see the Emerald Dark control deck.
 2. Pick the **Student performance report** example and tap **Run orchestra**.
    The first run can take 1–3 minutes (5–7 Gemini calls). Watch each
    agent turn green.
@@ -84,6 +90,11 @@ not your GitHub password.)
 4. If every run fails at the Manager step with a key error, the
    `GEMINI_API_KEY` in Render → Environment is missing or wrong — fix it
    there and redeploy (Manual Deploy → Deploy latest commit).
+5. Sign-in is email OTP (v30): the login pop-up asks for name + email
+   only. A 6-digit code is emailed privately to that email via Resend —
+   it is never shown on screen. New users see the login pop-up;
+   returning users go straight in. If no Resend key is set, no code can
+   be sent, and the box says so — set the Resend keys first.
 
 ## After deploy
 
@@ -95,3 +106,6 @@ not your GitHub password.)
 - **Updating:** push a new commit to GitHub — Render redeploys automatically.
 - **Never commit `.env`** or any API key. Keys live only in Render →
   Environment.
+- **Vercel:** do not deploy this folder to Vercel — see `VERCEL.md`.
+  This Bun server + SQLite build needs a persistent server, which
+  Render provides and Vercel does not.

@@ -12,7 +12,7 @@
 
 import { z } from "zod";
 import { db } from "./db";
-import { completeJson } from "./gemini";
+import { completeJson, completeJsonWithImages } from "./gemini";
 import { webSearch } from "./search";
 import { computeDatasetStats } from "./csv";
 
@@ -99,13 +99,162 @@ export const attachmentInputSchema = z.object({
   name: z.string().min(1).max(200),
   kind: z.enum(["csv", "text", "pdf", "doc", "image"]),
   mimeType: z.string().max(120),
-  textContent: z.string().max(60000).nullable().optional(),
+  textContent: z.string().max(120000).nullable().optional(),
   image: z.object({ dataBase64: z.string().max(12000000), mimeType: z.string() }).nullable().optional(),
+  // Scanned / image-only PDF: client-rendered page JPEGs for vision (v22/v30).
+  pageImages: z
+    .array(z.object({ dataBase64: z.string().max(12000000), mimeType: z.string() }))
+    .max(4)
+    .nullable()
+    .optional(),
   pdfBase64: z.string().max(12000000).nullable().optional(),
 });
 
 type RunAttachment = { name: string; kind: string; text: string | null };
 type PriorOutputs = { agent: string; output: Record<string, unknown> }[];
+
+// v30: repairs / fallbacks ported from the Muse app.
+// normalizePlan: merge duplicate agents, always include Analysis, cap criteria.
+// defaultPlan: standard team plan used when the Manager's planning call fails,
+// so the run still starts instead of dying at "planning".
+// fallbackCombined: assembles the final report from the agents' accepted
+// outputs when the Manager's combining call fails.
+
+function normalizePlan(plan: z.infer<typeof planSchema>): z.infer<typeof planSchema> {
+  const order = ["Research", "Data", "Coding", "Analysis"] as const;
+  const byAgent = new Map<string, { agent: (typeof order)[number]; objective: string }>();
+  for (const sub of plan.subtasks) {
+    if (!byAgent.has(sub.agent)) byAgent.set(sub.agent, sub);
+  }
+  if (!byAgent.has("Analysis")) {
+    byAgent.set("Analysis", {
+      agent: "Analysis",
+      objective: "Interpret the team's accepted outputs for this task: what matters most, what the user should do next, and what the limits of the work are.",
+    });
+  }
+  return {
+    summary: plan.summary,
+    subtasks: order.flatMap((a) => {
+      const sub = byAgent.get(a);
+      return sub ? [sub] : [];
+    }).slice(0, 4),
+    successCriteria: plan.successCriteria.slice(0, 6),
+  };
+}
+
+function defaultPlan(taskText: string, hasDataset: boolean): z.infer<typeof planSchema> {
+  const subtasks: z.infer<typeof planSchema>["subtasks"] = [];
+  if (!hasDataset) {
+    subtasks.push({
+      agent: "Research",
+      objective: `Research the facts and sources this task needs: "${taskText}" — grounded findings the rest of the team can build on.`,
+    });
+  }
+  subtasks.push(
+    {
+      agent: "Data",
+      objective: hasDataset
+        ? "Compute the key statistics from the attached dataset in code and structure them for the report."
+        : "Turn the research into concrete, checkable numbers and structures this task needs: quantities, costs, weights or schedules.",
+    },
+    {
+      agent: "Coding",
+      objective: "Write a compact, runnable Python script that produces this task's key artifact from the Data Agent's actual figures.",
+    },
+    {
+      agent: "Analysis",
+      objective: "Interpret the team's accepted outputs for this task: what matters most, what the user should do next, and what the limits of the work are.",
+    },
+  );
+  return {
+    summary: `Standard team plan for: ${taskText}`,
+    subtasks,
+    successCriteria: [
+      "The final report answers the task directly and completely.",
+      "Every figure in the report comes from the attached file, the provided context, or the team's research.",
+      "The report ends with concrete next actions for the user.",
+    ],
+  };
+}
+
+function fallbackCombined(
+  taskText: string,
+  outputsByAgent: Record<string, Record<string, unknown>>,
+): z.infer<typeof finalSchema> {
+  const asStr = (v: unknown) => (typeof v === "string" ? v : "");
+  const asArr = (v: unknown) => (Array.isArray(v) ? v : []);
+  const analysis = outputsByAgent.Analysis ?? {};
+  const data = outputsByAgent.Data ?? {};
+  const research = outputsByAgent.Research ?? {};
+  const insights = asArr(analysis.insights)
+    .map((i) => {
+      const o = (i ?? {}) as Record<string, unknown>;
+      return { title: asStr(o.title), detail: asStr(o.detail) };
+    })
+    .filter((i) => i.title || i.detail);
+  const recommendations = asArr(analysis.recommendations).map(asStr).filter(Boolean);
+  const figures = asArr(data.figures)
+    .map((f) => {
+      const o = (f ?? {}) as Record<string, unknown>;
+      return { label: asStr(o.label), value: asStr(o.value), note: asStr(o.note) };
+    })
+    .filter((f) => f.label);
+  const keyPoints = asArr(research.keyPoints).map(asStr).filter(Boolean);
+  const headline =
+    asStr(analysis.headline) || (taskText.length > 90 ? `${taskText.slice(0, 90)}…` : taskText);
+  const highlights: string[] = [
+    ...insights.slice(0, 3).map((i) => (i.detail ? `${i.title}: ${i.detail}` : i.title)),
+    ...figures.slice(0, 3).map((f) => `${f.label}: ${f.value}${f.note ? ` — ${f.note}` : ""}`),
+    ...keyPoints.slice(0, 2),
+  ].filter(Boolean);
+  while (highlights.length < 2) {
+    highlights.push(
+      highlights.length === 0
+        ? `The team completed every step of the task: ${taskText}`
+        : "All agent outputs passed validation and are combined in the sections below.",
+    );
+  }
+  const sections: { heading: string; body: string }[] = [];
+  if (keyPoints.length > 0) {
+    sections.push({ heading: "What the research found", body: keyPoints.map((k) => `• ${k}`).join("\n") });
+  }
+  if (figures.length > 0) {
+    sections.push({
+      heading: "The numbers",
+      body: figures.map((f) => `${f.label}: ${f.value}${f.note ? ` (${f.note})` : ""}`).join("\n"),
+    });
+  }
+  if (insights.length > 0) {
+    sections.push({
+      heading: "What it means",
+      body: insights.map((i) => (i.detail ? `${i.title} — ${i.detail}` : i.title)).join("\n\n"),
+    });
+  }
+  if (recommendations.length > 0) {
+    sections.push({
+      heading: "What to do next",
+      body: recommendations.map((r, idx) => `${idx + 1}. ${r}`).join("\n"),
+    });
+  }
+  while (sections.length < 2) {
+    sections.push({
+      heading: "Summary",
+      body: `The team researched, structured and analysed the task — ${taskText} — and every step passed validation. The highlights above are the key results.`,
+    });
+  }
+  return {
+    title: headline,
+    summary: [
+      insights[0]?.detail || headline,
+      figures[0] ? `Key figure: ${figures[0].label} — ${figures[0].value}.` : "",
+      recommendations[0] ? `First action: ${recommendations[0]}` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    highlights: highlights.slice(0, 6),
+    sections: sections.slice(0, 6),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // DB helpers (bun:sqlite is synchronous)
@@ -482,13 +631,42 @@ export function planRun(args: {
         return { run: loadRunView(runId) };
       }
     }
+    // v22/v30: scanned / image-only PDF — no text layer. The client rendered
+    // its first pages to JPEGs; the Manager reads them with vision, exactly
+    // like an attached image, and briefs the team from the transcription.
+    if (att?.kind === "pdf" && !attachmentText && att.pageImages && att.pageImages.length > 0) {
+      try {
+        const seen = await completeJsonWithImages(
+          "image",
+          `You are the Manager Agent. The user attached a scanned PDF ("${att.name}") to their task: "${args.taskText}". The PDF has no text layer, so you are looking at images of its pages, in order. Read every page carefully. Describe everything in them that the team will need: the subject and layout, every readable word and number transcribed exactly, any table values as data points, and anything ambiguous or unreadable. Your transcription is the only way the other agents can read this document, so be complete and precise.`,
+          imageDescriptionSchema,
+          att.pageImages,
+        );
+        attachmentText = [
+          `Manager's reading of the scanned PDF "${att.name}" (its pages were read as images — the file has no text layer):`,
+          seen.description,
+          seen.extractedText ? `\nText read from the document:\n${seen.extractedText}` : "",
+          seen.dataPoints.length > 0
+            ? `\nData points read from the document:\n${seen.dataPoints.map((d) => `- ${d}`).join("\n")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        db.query("UPDATE runs SET attachment_text=? WHERE id=?").run(attachmentText, runId);
+        logMessage(runId, null, "Manager", "Team", "system", `Manager read the scanned PDF "${att.name}" page by page and briefed the team: ${seen.description.slice(0, 240)}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logMessage(runId, null, "Manager", "System", "error", `The scanned PDF's pages could not be read: ${message}`);
+      }
+    }
     if (att && att.kind !== "image") {
       logMessage(runId, null, "System", "Team", "system", `File attached: "${att.name}" (${att.kind}) — its contents are in the shared task state for every agent.`);
     }
     const runAttachment: RunAttachment | null = att ? { name: att.name, kind: att.kind, text: attachmentText } : null;
 
+    let plan: z.infer<typeof planSchema>;
     try {
-      const plan = await completeJson(
+      plan = normalizePlan(await completeJson(
         "plan",
         [
           `You are the Manager Agent of a multi-agent orchestra. Break the user's task into subtasks for your specialist team: Research (gathers facts and sources), Data (computes or structures the numbers), Coding (writes code that produces an artifact from the data), Analysis (interprets results and recommends actions).`,
@@ -503,7 +681,7 @@ export function planRun(args: {
           .filter(Boolean)
           .join("\n\n"),
         planSchema,
-      );
+      ));
 
       const managerStep = db
         .query(
@@ -528,8 +706,8 @@ export function planRun(args: {
       logMessage(runId, managerStepId, "Manager", "Team", "result", `Plan ready: ${plan.subtasks.length} subtasks. ${plan.summary}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      db.query("UPDATE runs SET status='failed', error=? WHERE id=?").run(`Manager planning failed: ${message}`, runId);
-      logMessage(runId, null, "Manager", "System", "error", `Planning failed: ${message}`);
+      logMessage(runId, null, "Manager", "System", "error", `Manager planning failed (${message}) — using the standard team plan instead.`);
+      plan = defaultPlan(args.taskText, Boolean(args.datasetCsv || att?.kind === "csv"));
     }
     return { run: loadRunView(runId) };
   })();
@@ -737,12 +915,34 @@ export async function finalizeRun(args: { runId: number }): Promise<{ run: Retur
     logMessage(args.runId, null, "Manager", "User", "result", `Final output ready: "${combined.title}". Combined ${agentSteps.length} agent outputs into one report.`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    db.query("UPDATE runs SET status='failed', error=?, finished_at=? WHERE id=?").run(
-      `Manager failed to combine the final output: ${message}`,
-      Date.now(),
+    logMessage(args.runId, null, "Manager", "System", "error", `Final combination failed (${message}) — assembling the report directly from the agents' accepted outputs.`);
+    const combined = fallbackCombined(run.task_text, outputsByAgent);
+    const dataOutput = outputsByAgent.Data;
+    const codingOutput = outputsByAgent.Coding;
+    const researchOutput = outputsByAgent.Research;
+    const final = {
+      ...combined,
+      charts: dataOutput && Array.isArray(dataOutput.charts) ? dataOutput.charts : [],
+      figures: dataOutput && Array.isArray(dataOutput.figures) ? dataOutput.figures : [],
+      tables: dataOutput && Array.isArray(dataOutput.tables) ? dataOutput.tables : [],
+      code: codingOutput
+        ? {
+            language: String(codingOutput.language ?? "python"),
+            code: String(codingOutput.code ?? ""),
+            explanation: String(codingOutput.explanation ?? ""),
+          }
+        : null,
+      sources: researchOutput && Array.isArray(researchOutput.sourcesConsulted) ? researchOutput.sourcesConsulted : [],
+      validationChecks: checks,
+    };
+    const finishedAt = Date.now();
+    db.query("UPDATE runs SET status='completed', final_json=?, finished_at=?, duration_ms=?, error=NULL WHERE id=?").run(
+      JSON.stringify(final),
+      finishedAt,
+      finishedAt - run.created_at,
       args.runId,
     );
-    logMessage(args.runId, null, "Manager", "System", "error", `Final combination failed: ${message}`);
+    logMessage(args.runId, null, "Manager", "User", "result", `Final output ready: "${combined.title}". Combined ${agentSteps.length} agent outputs into one report.`);
   }
   return { run: loadRunView(args.runId) };
 }

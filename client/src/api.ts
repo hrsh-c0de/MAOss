@@ -70,7 +70,7 @@ export type RunSummary = {
 export type AccountView = {
   name: string | null;
   identifier: string;
-  kind: "email" | "phone";
+  kind: "email";
 };
 
 export type ConversationView = {
@@ -113,6 +113,9 @@ export type AttachmentInput = {
   mimeType: string;
   textContent: string | null;
   image: { dataBase64: string; mimeType: string } | null;
+  // Scanned / image-only PDF: its pages rendered to JPEGs so the Manager
+  // can read the document with vision (v22/v30).
+  pageImages: { dataBase64: string; mimeType: string }[] | null;
   pdfBase64: string | null;
 };
 
@@ -133,9 +136,15 @@ export const api = {
     call<{ runs: RunSummary[] }>("/api/listRuns", args),
   getRun: (args: { runId: number }) => call<{ run: RunView }>("/api/getRun", args),
   deleteRun: (args: { runId: number }) => call<{ ok: true }>("/api/deleteRun", args),
-  requestOtp: (args: { identifier: string; kind: "email" | "phone" }) =>
-    call<{ ok: true; demoCode: string; expiresInMinutes: number }>("/api/requestOtp", args),
-  verifyOtp: (args: { identifier: string; kind: "email" | "phone"; code: string; name?: string | null }) =>
+  // v30 login: name + email only. The 6-digit code is emailed privately
+  // to the address entered and is NEVER returned to the client.
+  // delivery: "sent" (Resend delivered it) or "not_configured" (no
+  // Resend key on the server, so no code was sent).
+  requestOtp: (args: { identifier: string; kind: "email" }) =>
+    call<{ ok: true; delivery: "sent" | "agent" | "not_configured"; expiresInMinutes: number }>("/api/requestOtp", args),
+  getOtpDelivery: (args: { identifier: string; kind: "email" }) =>
+    call<{ status: "none" | "sending" | "sent" | "failed"; channel: string | null; note: string | null }>("/api/getOtpDelivery", args),
+  verifyOtp: (args: { identifier: string; kind: "email"; code: string; name?: string | null }) =>
     call<{ ok: true; token: string; isNewAccount: boolean; account: AccountView }>("/api/verifyOtp", args),
   getSession: (args: { token: string }) =>
     call<{ account: AccountView | null }>("/api/getSession", args),

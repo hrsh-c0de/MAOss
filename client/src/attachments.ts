@@ -3,12 +3,7 @@
 // base64 PNG/JPEG for images (other image formats are converted to PNG via
 // canvas, because the vision model only accepts PNG and JPEG).
 
-import * as pdfjs from "pdfjs-dist";
-// PDF.js worker served as a normal Vite asset URL in this standalone build.
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
+// Standalone: base64 helper (the Muse build got this from the space SDK).
 export async function fileToBase64(file: Blob): Promise<{ dataBase64: string; mimeType: string }> {
   const buf = await file.arrayBuffer();
   let binary = "";
@@ -16,6 +11,21 @@ export async function fileToBase64(file: Blob): Promise<{ dataBase64: string; mi
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   return { dataBase64: btoa(binary), mimeType: file.type || "application/octet-stream" };
 }
+import * as pdfjs from "pdfjs-dist";
+// The PDF.js worker code is bundled into this page and registered on the
+// global object. PDF.js checks `globalThis.pdfjsWorker` FIRST: when the
+// worker's message handler is already loaded in the main thread, it runs
+// the parser in-page and never spawns a Web Worker. The previous setup
+// handed PDF.js a Blob-URL module worker instead — and a module Worker
+// created from a blob: URL is refused inside the sandboxed frame this
+// app runs in (its fallback, a dynamic import of the same blob URL, is
+// refused too), so EVERY PDF, however healthy, failed to open and the
+// catch-all misreported it as "corrupt or password-protected". The
+// main-thread registration has no worker fetch at all, so it works in
+// the frame, in a normal browser tab, and in a phone webview alike.
+import * as pdfjsWorkerModule from "pdfjs-dist/build/pdf.worker.min.mjs";
+
+(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorkerModule;
 
 export type AttachmentKind = "csv" | "text" | "pdf" | "doc" | "image";
 
@@ -25,25 +35,40 @@ export type AttachmentPayload = {
   mimeType: string;
   textContent: string | null;
   image: { dataBase64: string; mimeType: string } | null;
+  /** For a scanned / image-only PDF: its pages rendered as JPEG images,
+   *  so the Manager can read them with vision (textContent stays null). */
+  pageImages: { dataBase64: string; mimeType: string }[] | null;
   /** Short human summary shown in the composer chip. */
   summary: string;
+  /** Human-readable file size shown next to the name in the chip. */
+  sizeLabel: string;
 };
 
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
-export const MAX_TEXT_CHARS = 60000;
+export const MAX_TEXT_CHARS = 120000;
 
 const TEXT_EXTENSIONS = new Set([
   "txt",
   "md",
   "markdown",
   "json",
-  "tsv",
   "log",
   "xml",
   "html",
   "htm",
   "yaml",
   "yml",
+]);
+
+const IMAGE_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "avif",
+  "heic",
 ]);
 
 function extension(name: string): string {
@@ -57,20 +82,89 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function extractPdfText(file: File): Promise<string> {
-  const data = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data }).promise;
-  const pages: string[] = [];
-  const maxPages = Math.min(doc.numPages, 30);
-  for (let p = 1; p <= maxPages; p += 1) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    const line = content.items
-      .map((item) => ("str" in item ? item.str : ""))
-      .join(" ");
-    pages.push(line);
+type PdfReadResult = {
+  text: string;
+  pageImages: { dataBase64: string; mimeType: string }[] | null;
+};
+
+// Renders up to `count` pages of an image-only (scanned) PDF to JPEG
+// images, so the Manager can read the pages with vision exactly like an
+// attached photo. Pages render at about 1100px wide — enough for the
+// vision model to transcribe figures accurately without huge payloads.
+async function renderPdfPageImages(
+  doc: pdfjs.PDFDocumentProxy,
+  count: number,
+): Promise<{ dataBase64: string; mimeType: string }[]> {
+  const images: { dataBase64: string; mimeType: string }[] = [];
+  for (let p = 1; p <= count; p += 1) {
+    try {
+      const page = await doc.getPage(p);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, 1100 / Math.max(1, baseViewport.width));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) break;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, viewport }).promise;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.82),
+      );
+      if (!blob) break;
+      images.push(await fileToBase64(blob));
+    } catch {
+      // One unrenderable page must not lose the others.
+      break;
+    }
   }
-  return pages.join("\n");
+  return images;
+}
+
+// Opens a PDF and reads it two ways: the embedded text layer when the
+// file has one (the normal case for PDFs exported by Word, browsers,
+// office apps…), or — for scanned / image-only PDFs, which have no text
+// layer at all — rendered page images the Manager reads with vision.
+// Errors keep their PDF.js names (PasswordException, InvalidPDFException)
+// so the caller can describe the actual problem instead of guessing.
+async function readPdfDocument(file: File): Promise<PdfReadResult> {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const loadingTask = pdfjs.getDocument({ data });
+  try {
+    const doc = await loadingTask.promise;
+    const pages: string[] = [];
+    const maxPages = Math.min(doc.numPages, 30);
+    for (let p = 1; p <= maxPages; p += 1) {
+      try {
+        const page = await doc.getPage(p);
+        const content = await page.getTextContent();
+        // Keep the document's own line breaks (hasEOL) so tables and
+        // figures stay on the lines they were printed on.
+        let line = "";
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          line += item.str;
+          if (item.hasEOL) line += "\n";
+          else line += " ";
+        }
+        pages.push(line.trim());
+      } catch {
+        // A single unreadable page must not sink the whole document.
+        pages.push("");
+      }
+    }
+    const text = pages.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    if (text.length >= 40) return { text, pageImages: null };
+    const pageImages = await renderPdfPageImages(
+      doc,
+      Math.min(doc.numPages, 3),
+    );
+    return { text, pageImages: pageImages.length > 0 ? pageImages : null };
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
 }
 
 // Minimal DOCX text extraction without a library: a .docx is a zip; find
@@ -333,25 +427,70 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
   }
   const ext = extension(file.name);
   const mime = file.type || "application/octet-stream";
-  const base = { name: file.name, mimeType: mime };
+  const base = {
+    name: file.name,
+    mimeType: mime,
+    sizeLabel: formatSize(file.size),
+    pageImages: null as AttachmentPayload["pageImages"],
+  };
 
-  if (file.type.startsWith("image/")) {
-    const image = await imageToInferencePayload(file);
+  // Some browsers/file pickers hand over an image with an empty MIME type;
+  // the extension still identifies it.
+  if (file.type.startsWith("image/") || IMAGE_EXTENSIONS.has(ext)) {
+    let image: { dataBase64: string; mimeType: string };
+    try {
+      image = await imageToInferencePayload(file);
+    } catch {
+      throw new Error(
+        "That image could not be read in this browser — try attaching a PNG or JPG version of it instead.",
+      );
+    }
     return {
       ...base,
       kind: "image",
       textContent: null,
       image,
-      summary: `Image · ${formatSize(file.size)} — the Manager will look at it and brief the team`,
+      summary: "Image — the Manager will look at it and brief the team",
+    };
+  }
+
+  if (ext === "tsv" || mime === "text/tab-separated-values") {
+    const raw = await file.text();
+    if (raw.length > MAX_TEXT_CHARS) {
+      throw new Error(
+        `That file is too large — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters.`,
+      );
+    }
+    // Tab-separated data becomes a normal CSV dataset, so the Data Agent
+    // computes statistics from it exactly like a .csv file.
+    const text = raw
+      .split(/\r?\n/)
+      .filter((l) => l.length > 0)
+      .map((l) => l.split("\t").map(csvEscape).join(","))
+      .join("\n");
+    const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
+    return {
+      ...base,
+      kind: "csv",
+      textContent: text,
+      image: null,
+      summary: `TSV dataset · ${rows} data rows — converted to CSV; the Data Agent computes statistics from it in code`,
     };
   }
 
   if (ext === "csv" || mime === "text/csv") {
     const text = await file.text();
     if (text.length > MAX_TEXT_CHARS) {
-      throw new Error("That CSV is too large — the dataset limit is 60,000 characters.");
+      throw new Error(
+        `That CSV is too large — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters.`,
+      );
     }
     const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
+    if (rows < 1) {
+      throw new Error(
+        "That CSV has no data rows — it is empty or only has a header line. Add the data rows and attach it again.",
+      );
+    }
     return {
       ...base,
       kind: "csv",
@@ -366,10 +505,18 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
     mime ===
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   ) {
-    const text = await extractXlsxCsv(file);
+    let text: string;
+    try {
+      text = await extractXlsxCsv(file);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("That spreadsheet")) throw err;
+      throw new Error(
+        "That Excel file could not be read — it may be corrupt. Open it, save a fresh copy as .xlsx, and attach that instead.",
+      );
+    }
     if (text.length > MAX_TEXT_CHARS) {
       throw new Error(
-        "That spreadsheet is too large once converted — the dataset limit is 60,000 characters. Try a smaller sheet.",
+        `That spreadsheet is too large once converted — the dataset limit is ${MAX_TEXT_CHARS.toLocaleString()} characters. Try a smaller sheet.`,
       );
     }
     const rows = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length - 1;
@@ -389,20 +536,64 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
   }
 
   if (ext === "pdf" || mime === "application/pdf") {
-    const text = (await extractPdfText(file)).trim();
-    if (text.length < 40) {
+    let pdf: PdfReadResult;
+    try {
+      pdf = await readPdfDocument(file);
+    } catch (err) {
+      // Name the actual failure. Only two of these blame the file, and
+      // only when PDF.js proved it: a password prompt (PasswordException)
+      // or bytes that are not a parseable PDF at all (InvalidPDFException).
+      // Anything else is a reader problem in this browser, and the
+      // message says so instead of accusing a healthy file.
+      const errName = err instanceof Error ? err.name : "";
+      const errDetail =
+        err instanceof Error && err.message ? ` (${err.message})` : "";
+      if (errName === "PasswordException") {
+        throw new Error(
+          "That PDF is locked with a password — the reader can't open it without one. Remove the password (open it in a PDF app and save or print a copy as PDF) and attach the unlocked copy.",
+        );
+      }
+      if (errName === "InvalidPDFException") {
+        throw new Error(
+          "That file could not be opened as a PDF — it isn't a valid PDF file, or the file itself is damaged. Save a fresh copy as PDF and attach that instead.",
+        );
+      }
       throw new Error(
-        "No readable text was found in that PDF (it may be scanned images). Try a text-based PDF, or attach page screenshots as images instead.",
+        `The PDF reader hit a problem opening that file in this browser${errDetail}. The file itself may be fine — try attaching it once more, or attach screenshots of its pages as images instead.`,
       );
     }
-    const clipped = text.slice(0, MAX_TEXT_CHARS);
-    return {
-      ...base,
-      kind: "pdf",
-      textContent: clipped,
-      image: null,
-      summary: `PDF · text extracted (${clipped.length.toLocaleString()} characters) for the agents to read`,
-    };
+    if (pdf.text.length >= 40) {
+      const clipped = pdf.text.slice(0, MAX_TEXT_CHARS);
+      return {
+        ...base,
+        kind: "pdf",
+        textContent: clipped,
+        image: null,
+        summary: `PDF · text extracted (${clipped.length.toLocaleString()} characters) for the agents to read`,
+      };
+    }
+    // No usable text layer: a scanned / image-only PDF. Its rendered
+    // pages go to the Manager, which reads them with vision and briefs
+    // the team — the document is used in the run, not rejected.
+    if (pdf.pageImages) {
+      return {
+        ...base,
+        kind: "pdf",
+        textContent: null,
+        image: null,
+        pageImages: pdf.pageImages,
+        summary: `Scanned PDF · no text layer — the Manager will read ${pdf.pageImages.length} page image${pdf.pageImages.length === 1 ? "" : "s"} and brief the team`,
+      };
+    }
+    throw new Error(
+      "No readable text was found in that PDF and its pages could not be rendered as images either. Try attaching screenshots of its pages as images instead.",
+    );
+  }
+
+  if (ext === "doc") {
+    throw new Error(
+      "Old .doc files can't be read — open the file in Word or Google Docs, save it as .docx, and attach that instead.",
+    );
   }
 
   if (
@@ -410,7 +601,15 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
     mime ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ) {
-    const text = (await extractDocxText(file)).trim();
+    let rawDocText: string;
+    try {
+      rawDocText = await extractDocxText(file);
+    } catch {
+      throw new Error(
+        "That Word file could not be read — it may be corrupt. Open it, save a fresh copy as .docx, and attach that instead.",
+      );
+    }
+    const text = rawDocText.trim();
     if (text.length < 20) {
       throw new Error("No readable text was found in that document.");
     }
@@ -426,6 +625,9 @@ export async function readAttachmentFile(file: File): Promise<AttachmentPayload>
 
   if (TEXT_EXTENSIONS.has(ext) || mime.startsWith("text/")) {
     const text = await file.text();
+    if (text.trim().length === 0) {
+      throw new Error("That file is empty — there is nothing in it for the agents to read.");
+    }
     const clipped = text.slice(0, MAX_TEXT_CHARS);
     return {
       ...base,

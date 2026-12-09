@@ -33,8 +33,7 @@ Tooltip,
 XAxis,
 YAxis,
 } from "recharts";
-import { api } from "./api";
-import type { RunView, RunSummary } from "./api";
+import { api, type RunView, type RunSummary, type VoiceReply } from "./api";
 import { EXAMPLES, type Example, type ExampleIcon } from "./examples";
 import {
   readAttachmentFile,
@@ -53,8 +52,7 @@ import {
   type Recognizer,
 } from "./voice";
 
-// Standalone: field names the server expects (the Muse build generated
-// these are plain name attributes).
+// Standalone: field names the server expects (plain name attributes).
 const FIELDS = {
   planRun: {
     taskText: { name: "taskText" },
@@ -1308,7 +1306,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#120b02", "--surface": "#1e1404", "--surface-2": "#2a1c07", "--surface-3": "#3d280a",
       "--text": "#fff7e6", "--dim": "#e8cfa0", "--border": "#7a5a1a",
-      "--accent": "#f59e0b", "--accent-2": "#fcd34d", "--accent-ink": "#1a0f00", "--data": "#fbbf24",
+      "--accent": "#f59e0b", "--accent-2": "#fcd34d", "--accent-ink": "#1a0f00", "--on-accent": "#1a0f00", "--data": "#fbbf24",
       "--wash-1": "rgba(245,158,11,0.38)", "--wash-2": "rgba(251,191,36,0.18)", "--wash-3": "rgba(180,83,9,0.22)", "--wash-4": "rgba(217,119,6,0.26)",
       "--glow-1a": "rgba(252,211,77,0.85)", "--glow-1b": "rgba(245,158,11,0.28)", "--glow-2a": "rgba(245,158,11,0.9)", "--glow-2b": "rgba(180,83,9,0.32)", "--glow-3a": "rgba(251,191,36,0.6)", "--glow-3b": "rgba(245,158,11,0.2)",
     },
@@ -1318,7 +1316,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#030c26", "--surface": "#0a1e4a", "--surface-2": "#10295e", "--surface-3": "#1a3f8f",
       "--text": "#f0f6ff", "--dim": "#a9c6f5", "--border": "#2b5cb8",
-      "--accent": "#2f7bff", "--accent-2": "#3ee6ff", "--accent-ink": "#02122e", "--data": "#7cc4ff",
+      "--accent": "#2f7bff", "--accent-2": "#3ee6ff", "--accent-ink": "#02122e", "--on-accent": "#02122e", "--data": "#7cc4ff",
       "--wash-1": "rgba(47,140,255,0.5)", "--wash-2": "rgba(62,230,255,0.22)", "--wash-3": "rgba(80,60,255,0.2)", "--wash-4": "rgba(30,110,255,0.28)",
       "--glow-1a": "rgba(62,230,255,0.85)", "--glow-1b": "rgba(47,140,255,0.25)", "--glow-2a": "rgba(64,120,255,0.9)", "--glow-2b": "rgba(80,60,255,0.3)", "--glow-3a": "rgba(130,90,255,0.65)", "--glow-3b": "rgba(47,140,255,0.2)",
     },
@@ -1328,7 +1326,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#021a2b", "--surface": "#062a42", "--surface-2": "#0a3857", "--surface-3": "#115073",
       "--text": "#effaff", "--dim": "#a5d8f2", "--border": "#1d6ea8",
-      "--accent": "#1e9dff", "--accent-2": "#37f2ff", "--accent-ink": "#02141f", "--data": "#6fd8ff",
+      "--accent": "#1e9dff", "--accent-2": "#37f2ff", "--accent-ink": "#02141f", "--on-accent": "#02141f", "--data": "#6fd8ff",
       "--wash-1": "rgba(30,157,255,0.45)", "--wash-2": "rgba(55,242,255,0.2)", "--wash-3": "rgba(0,120,200,0.22)", "--wash-4": "rgba(0,90,180,0.26)",
       "--glow-1a": "rgba(55,242,255,0.85)", "--glow-1b": "rgba(30,157,255,0.25)", "--glow-2a": "rgba(20,140,230,0.9)", "--glow-2b": "rgba(0,100,190,0.3)", "--glow-3a": "rgba(60,200,255,0.6)", "--glow-3b": "rgba(30,157,255,0.2)",
     },
@@ -1338,7 +1336,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#04122e", "--surface": "#0d2450", "--surface-2": "#143264", "--surface-3": "#1e4a94",
       "--text": "#f2f8ff", "--dim": "#bcd8fb", "--border": "#3570c4",
-      "--accent": "#5ea8ff", "--accent-2": "#7ef0ff", "--accent-ink": "#04122e", "--data": "#9fd0ff",
+      "--accent": "#5ea8ff", "--accent-2": "#7ef0ff", "--accent-ink": "#04122e", "--on-accent": "#04122e", "--data": "#9fd0ff",
       "--wash-1": "rgba(94,168,255,0.45)", "--wash-2": "rgba(126,240,255,0.2)", "--wash-3": "rgba(70,110,255,0.2)", "--wash-4": "rgba(60,120,255,0.26)",
       "--glow-1a": "rgba(126,240,255,0.85)", "--glow-1b": "rgba(94,168,255,0.25)", "--glow-2a": "rgba(110,160,255,0.9)", "--glow-2b": "rgba(70,110,255,0.3)", "--glow-3a": "rgba(150,190,255,0.6)", "--glow-3b": "rgba(94,168,255,0.2)",
     },
@@ -1348,7 +1346,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#1c0514", "--surface": "#2b0a20", "--surface-2": "#3a0f2c", "--surface-3": "#571a42",
       "--text": "#fff0f7", "--dim": "#f0b8d4", "--border": "#8a2f63",
-      "--accent": "#f0569b", "--accent-2": "#ffc2dd", "--accent-ink": "#2b0218", "--data": "#ff9ec7",
+      "--accent": "#f0569b", "--accent-2": "#ffc2dd", "--accent-ink": "#2b0218", "--on-accent": "#2b0218", "--data": "#ff9ec7",
       "--wash-1": "rgba(240,86,155,0.42)", "--wash-2": "rgba(255,194,221,0.18)", "--wash-3": "rgba(190,40,120,0.22)", "--wash-4": "rgba(150,30,95,0.26)",
       "--glow-1a": "rgba(255,178,216,0.85)", "--glow-1b": "rgba(240,86,155,0.28)", "--glow-2a": "rgba(236,72,153,0.9)", "--glow-2b": "rgba(160,30,100,0.3)", "--glow-3a": "rgba(255,120,190,0.6)", "--glow-3b": "rgba(240,86,155,0.2)",
     },
@@ -1358,7 +1356,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#12042a", "--surface": "#1d0a42", "--surface-2": "#290f56", "--surface-3": "#3d1a78",
       "--text": "#f4efff", "--dim": "#c9b3f5", "--border": "#5b34a8",
-      "--accent": "#8b5cf6", "--accent-2": "#d8b4fe", "--accent-ink": "#170433", "--data": "#b79aff",
+      "--accent": "#8b5cf6", "--accent-2": "#d8b4fe", "--accent-ink": "#170433", "--on-accent": "#170433", "--data": "#b79aff",
       "--wash-1": "rgba(139,92,246,0.45)", "--wash-2": "rgba(216,180,254,0.18)", "--wash-3": "rgba(110,50,220,0.24)", "--wash-4": "rgba(90,40,190,0.28)",
       "--glow-1a": "rgba(216,180,254,0.8)", "--glow-1b": "rgba(139,92,246,0.28)", "--glow-2a": "rgba(150,100,250,0.9)", "--glow-2b": "rgba(100,45,210,0.32)", "--glow-3a": "rgba(190,130,255,0.6)", "--glow-3b": "rgba(139,92,246,0.2)",
     },
@@ -1368,7 +1366,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#02140c", "--surface": "#06231a", "--surface-2": "#0a2f22", "--surface-3": "#114233",
       "--text": "#ecfdf3", "--dim": "#a7dcc0", "--border": "#1c6b4a",
-      "--accent": "#2fe07a", "--accent-2": "#7dffc4", "--accent-ink": "#02150a", "--data": "#6fe3a5",
+      "--accent": "#2fe07a", "--accent-2": "#7dffc4", "--accent-ink": "#02150a", "--on-accent": "#02150a", "--data": "#6fe3a5",
       "--wash-1": "rgba(47,224,122,0.35)", "--wash-2": "rgba(125,255,196,0.15)", "--wash-3": "rgba(0,140,80,0.22)", "--wash-4": "rgba(0,110,60,0.26)",
       "--glow-1a": "rgba(125,255,196,0.8)", "--glow-1b": "rgba(47,224,122,0.25)", "--glow-2a": "rgba(30,200,110,0.9)", "--glow-2b": "rgba(0,120,70,0.3)", "--glow-3a": "rgba(90,240,160,0.55)", "--glow-3b": "rgba(47,224,122,0.2)",
     },
@@ -1378,7 +1376,7 @@ const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }
     tokens: {
       "--bg": "#010614", "--surface": "#050f27", "--surface-2": "#081736", "--surface-3": "#0e2450",
       "--text": "#e8f0ff", "--dim": "#93aedd", "--border": "#1e4486",
-      "--accent": "#3b82f6", "--accent-2": "#7cc4ff", "--accent-ink": "#010a1e", "--data": "#5b9cf5",
+      "--accent": "#3b82f6", "--accent-2": "#7cc4ff", "--accent-ink": "#010a1e", "--on-accent": "#010a1e", "--data": "#5b9cf5",
       "--wash-1": "rgba(59,130,246,0.4)", "--wash-2": "rgba(124,196,255,0.16)", "--wash-3": "rgba(30,70,180,0.22)", "--wash-4": "rgba(20,60,160,0.26)",
       "--glow-1a": "rgba(124,196,255,0.8)", "--glow-1b": "rgba(59,130,246,0.25)", "--glow-2a": "rgba(50,110,230,0.9)", "--glow-2b": "rgba(25,60,170,0.32)", "--glow-3a": "rgba(100,150,255,0.55)", "--glow-3b": "rgba(59,130,246,0.2)",
     },
@@ -1564,6 +1562,19 @@ export function App() {
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [speaking, setSpeaking] = useState(isSpeakingNow());
   const [voiceTurns, setVoiceTurns] = useState<{ role: "user" | "assistant"; text: string }[]>([]);
+  // The voice panel is the always-visible home of a voice conversation:
+  // it opens the moment Talk to Spark is tapped, on every view, right
+  // above the floating mic button — status, Spark's messages and the
+  // conversation. The assistant is voice-only: there is no typing box in
+  // this panel. Before the panel existed, a blocked mic ended the session
+  // with the only explanation written in small text inside the Orchestra
+  // composer, so from anywhere else (or with the composer scrolled away)
+  // the button simply looked dead.
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  // True when the microphone can't be used in this browser view
+  // (unsupported, blocked, or it never actually started). The panel then
+  // shows a clear message saying so — never a typing fallback.
+  const [voiceMicBlocked, setVoiceMicBlocked] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState<boolean>(() => {
     try {
       return localStorage.getItem("mao.voiceMuted") === "1";
@@ -1656,12 +1667,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ---- Accounts & sessions: email / phone + one-time code (OTP) ----
-  // The account itself is saved in the workspace database (server actions
-  // requestOtp / verifyOtp), so the same email or phone number signs back
-  // in on any visit. This browser keeps only the session token and a
-  // cached copy of the profile for instant display; the token is checked
-  // against the server on load.
+  // ---- Accounts & sessions: name + email + an emailed code ----
+  // The login asks only for the user's name and email address — no phone
+  // number, no password. The account itself is saved in the workspace
+  // database (server actions requestOtp / verifyOtp), so the same email
+  // address signs back in on any visit. This browser keeps only the
+  // session token and a cached copy of the profile for instant display;
+  // the token is checked against the server on load.
   type Profile = {
     name: string | null;
     identifier: string;
@@ -1720,23 +1732,136 @@ export function App() {
   }, [sessionQuery.data, token]);
 
   const [authOpen, setAuthOpen] = useState(false);
-  const [authTab, setAuthTab] = useState<"in" | "up">("in");
   const [authStep, setAuthStep] = useState<"details" | "code">("details");
-  const [authKind, setAuthKind] = useState<"email" | "phone">("email");
+  // The login is email-only: name + email address, and the verification
+  // code goes privately to that email. There is no phone option.
+  const authKind = "email" as const;
   const [authName, setAuthName] = useState("");
   const [authIdentifier, setAuthIdentifier] = useState("");
   const [authCode, setAuthCode] = useState("");
-  const [demoCode, setDemoCode] = useState<string | null>(null);
+  // Set once a real code has been delivered, so the code step can say
+  // where it went ("Code sent to your email"). The code itself is never
+  // sent to this client — it only exists in the user's inbox / messages.
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  // Live delivery state while a code is being sent: this screen polls
+  // getOtpDelivery so the code step shows "sending…", then the true
+  // "sent" channel — or the real failure reason — instead of assuming
+  // the code arrived.
+  const [otpDelivery, setOtpDelivery] = useState<{
+    status: "sending" | "sent" | "failed";
+    channel: string | null;
+    note: string | null;
+  } | null>(null);
+  const otpPollRef = useRef(0);
+  const [otpRound, setOtpRound] = useState(0);
+  useEffect(() => {
+    if (!otpDelivery || otpDelivery.status !== "sending") return;
+    const pollId = ++otpPollRef.current;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (otpPollRef.current !== pollId) {
+        clearInterval(timer);
+        return;
+      }
+      if (tries > 70) {
+        // Never stop polling in silence: if no delivery report has
+        // arrived after ~4½ minutes, say so on the code step itself —
+        // the user must always end up with a real status (sent, or the
+        // reason it wasn't), never a "delivering…" line that quietly
+        // gives up while no code and no error ever appear.
+        clearInterval(timer);
+        setOtpDelivery({
+          status: "failed",
+          channel: null,
+          note: `Delivery was never confirmed — the email to ${authIdentifier.trim()} can't be confirmed as sent. On this server codes are sent by Resend; check that RESEND_API_KEY and OTP_EMAIL_FROM are set in Render → Environment, then resend.`,
+        });
+        return;
+      }
+      void (async () => {
+        try {
+          const d = await api.getOtpDelivery({
+            identifier: authIdentifier.trim(),
+            kind: authKind,
+          });
+          if (otpPollRef.current !== pollId) return;
+          if (d.status === "sent" || d.status === "failed") {
+            clearInterval(timer);
+            setOtpDelivery({ status: d.status, channel: d.channel, note: d.note });
+          }
+        } catch {
+          // A missed poll is not a delivery failure — keep trying.
+        }
+      })();
+    }, 4000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otpDelivery?.status, otpRound, authIdentifier, authKind]);
   const [authError, setAuthError] = useState<string | null>(null);
+  // Not an error: shown only when every code-delivery route is unavailable
+  // (no provider on the server and the assistant could not be dispatched).
+  // Kept separate from authError so the login page never greets the user
+  // with a red failure for something that isn't their mistake — and the
+  // dialog offers a plain way to carry on without signing in, since
+  // nothing in the app requires an account.
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  // Resend wait: after a code is sent, Resend stays disabled for a short
+  // countdown so codes can't be spammed; the button shows the seconds
+  // left and re-enables itself.
+  const [resendLeft, setResendLeft] = useState(0);
+  useEffect(() => {
+    if (resendLeft <= 0) return;
+    const t = setTimeout(() => setResendLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendLeft]);
+  // A failed delivery must never leave Resend locked behind the countdown:
+  // the moment the delivery report says the code couldn't be sent, the
+  // wait is cancelled so the user can retry (or switch method) at once.
+  useEffect(() => {
+    if (otpDelivery?.status === "failed") setResendLeft(0);
+  }, [otpDelivery?.status]);
 
   const requestOtpMut = useMutation({
     mutationFn: async () =>
       await api.requestOtp({ identifier: authIdentifier.trim(), kind: authKind }),
     onSuccess: (data) => {
-      setDemoCode(data.demoCode);
+      if (data.delivery === "not_configured") {
+        // Every delivery route is unavailable (no provider key on the
+        // server and the assistant could not be dispatched): the code was
+        // invalidated, so stay on the details step and explain it as a
+        // calm notice — not a red error — with a clear way to carry on
+        // without signing in. Nothing in the app needs an account.
+        setOtpNotice(null);
+        setOtpDelivery(null);
+        setAuthError(null);
+        setAuthNotice(
+          "Sign-in codes couldn't be sent from this workspace just now — no delivery route is available on the server, so no code was sent. Everything in the app works without an account: tap “Continue without signing in” below, and try signing in again in a little while.",
+        );
+        return;
+      }
+      if (data.delivery === "agent") {
+        // Standalone servers never return "agent" (no Muse assistant on
+        // Render); treat it like a sent code so the user is not stranded.
+        setOtpDelivery(null);
+        setOtpNotice(
+          `Verification code sent to ${authIdentifier.trim()} — enter it below. It expires in ${data.expiresInMinutes} minutes.`,
+        );
+        setAuthCode("");
+        setAuthStep("code");
+        setAuthError(null);
+        setAuthNotice(null);
+        setResendLeft(30);
+        return;
+      }
+      setOtpDelivery(null);
+      setOtpNotice(
+        `Verification code sent to ${authIdentifier.trim()} — enter it below. It expires in ${data.expiresInMinutes} minutes.`,
+      );
       setAuthCode("");
       setAuthStep("code");
       setAuthError(null);
+      setAuthNotice(null);
+      setResendLeft(30);
     },
     onError: (error) => setAuthError(error.message),
   });
@@ -1746,7 +1871,7 @@ export function App() {
         identifier: authIdentifier.trim(),
         kind: authKind,
         code: authCode.trim(),
-        name: authTab === "up" ? authName.trim() || null : null,
+        name: authName.trim() || null,
       }),
     onSuccess: (data) => {
       try {
@@ -1759,7 +1884,9 @@ export function App() {
       setProfile(data.account);
       setAuthOpen(false);
       setAuthError(null);
-      setDemoCode(null);
+      setAuthNotice(null);
+      setOtpNotice(null);
+      setOtpDelivery(null);
       setAuthCode("");
     },
     onError: (error) => setAuthError(error.message),
@@ -1768,29 +1895,39 @@ export function App() {
     mutationFn: async (t: string) => await api.signOutAccount({ token: t }),
   });
 
-  function openAuth(tab: "in" | "up") {
-    setAuthTab(tab);
+  function openAuth() {
     setAuthStep("details");
     setAuthError(null);
+    setAuthNotice(null);
     setAuthCode("");
-    setDemoCode(null);
+    setOtpNotice(null);
+    setOtpDelivery(null);
+    setResendLeft(0);
     setAuthOpen(true);
   }
+  // The code step must never trap the user: Go back always returns to the
+  // name + email step, so a wrong address can be fixed and a fresh code
+  // requested.
+  function backToDetails() {
+    setAuthStep("details");
+    setOtpNotice(null);
+    setOtpDelivery(null);
+    setAuthCode("");
+    setAuthError(null);
+    setAuthNotice(null);
+    setResendLeft(0);
+  }
   function sendCode() {
-    const id = authIdentifier.trim();
-    if (authKind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(id)) {
+    if (!authName.trim()) {
+      setAuthError("Enter your name.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authIdentifier.trim())) {
       setAuthError("Enter a valid email address.");
       return;
     }
-    if (authKind === "phone" && id.replace(/[^\d]/g, "").length < 7) {
-      setAuthError("Enter a valid phone number with country code, e.g. +91 98XXX XXXXX.");
-      return;
-    }
-    if (authTab === "up" && !authName.trim()) {
-      setAuthError("Enter your name to create the account.");
-      return;
-    }
     setAuthError(null);
+    setAuthNotice(null);
     requestOtpMut.mutate();
   }
   function signOut() {
@@ -1829,7 +1966,7 @@ export function App() {
       return;
     }
     authAutoShownRef.current = true;
-    openAuth("in");
+    openAuth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile, token, sessionQuery.data, sessionQuery.isError]);
 
@@ -1863,6 +2000,7 @@ export function App() {
         mimeType: string;
         textContent: string | null;
         image: { dataBase64: string; mimeType: string } | null;
+        pageImages: { dataBase64: string; mimeType: string }[] | null;
         pdfBase64: string | null;
       } | null;
     }) => api.planRun(args),
@@ -2012,7 +2150,9 @@ export function App() {
           mimeType: "text/csv",
           textContent: ex.datasetCsv,
           image: null,
+          pageImages: null,
           summary: `CSV dataset · ${rows} data rows — the Data Agent computes statistics from it in code`,
+          sizeLabel: "Built-in sample",
         },
         null,
       );
@@ -2280,7 +2420,20 @@ export function App() {
 
   async function startRun(taskOverride?: string) {
     if (running) return;
-    const task = (taskOverride ?? taskText).trim();
+    let task = (taskOverride ?? taskText).trim();
+    if (!task && attachment) {
+      // A file on its own is a complete instruction: attaching a file and
+      // tapping Start Task must work without typing anything. The task is
+      // filled in from the file kind, and shown in the box so the user can
+      // see (and later edit) exactly what the team was asked to do.
+      task =
+        attachment.kind === "csv"
+          ? "Analyze the attached dataset: compute the key statistics, chart the main patterns, and explain what they mean and what to do about them."
+          : attachment.kind === "image"
+            ? "Study the attached image and report everything the team needs from it: what it shows, every readable word and number transcribed exactly, and any data points it contains."
+            : "Summarize the attached document: pull out the key points, any decisions made, and anything that needs action, in a short structured brief.";
+      setTaskText(task);
+    }
     if (!task) {
       setTaskError("Write the task first — or pick one of the real-world examples below.");
       return;
@@ -2312,6 +2465,7 @@ export function App() {
               mimeType: attachment.mimeType,
               textContent: attachment.textContent,
               image: attachment.image,
+              pageImages: attachment.pageImages,
               pdfBase64: attachment.kind === "pdf" ? pdfBase64 : null,
             }
           : null,
@@ -2376,17 +2530,98 @@ export function App() {
       turns: { role: "user" | "assistant"; text: string }[];
     }) =>
       await api.voiceReply({
-        message: args.message,
+        // Every field is clipped to the action's own limits before it is
+        // sent: one long dictated task or one long earlier reply in the
+        // history used to fail request validation, and from then on EVERY
+        // voice reply failed the same way — the conversation was poisoned
+        // until the long turn scrolled out of the history window.
+        message: args.message.slice(0, 3900),
         view: VIEW_LABELS[view],
-        composerText: taskText.trim().slice(0, 500),
+        composerText: taskText.trim().slice(0, 900),
         activeRunStatus: run?.status ?? null,
-        turns: args.turns,
+        turns: args.turns
+          .slice(-8)
+          .map((t) => ({ role: t.role, text: t.text.slice(0, 1900) })),
       }),
   });
 
   function pushVoiceTurn(role: "user" | "assistant", text: string) {
-    voiceTurnsRef.current = [...voiceTurnsRef.current.slice(-7), { role, text }];
+    const capped = text.length > 1000 ? text.slice(0, 1000) : text;
+    voiceTurnsRef.current = [
+      ...voiceTurnsRef.current.slice(-7),
+      { role, text: capped },
+    ];
     setVoiceTurns(voiceTurnsRef.current);
+  }
+
+  type VoiceResult = VoiceReply;
+
+  // Spark's on-device safety net: if the reply call cannot be completed at
+  // all (connection lost mid-call, service hiccup), Spark still answers
+  // from the words the user actually said — a clear task fills the task
+  // box, a question about the app gets the short answer, anything else
+  // gets one clarifying question. The voice path never dead-ends.
+  function localVoiceFallback(text: string): VoiceResult {
+    const lower = text.toLowerCase();
+    // "Start it / run that" with a task already in the box starts the run —
+    // same case the server fallback handles, so a lost connection doesn't
+    // turn a clear instruction into a clarifying question.
+    if (
+      /\b(start|run|begin|go ahead|launch)\b/.test(lower) &&
+      /\b(task|it|that|this)\b/.test(lower) &&
+      taskText.trim()
+    ) {
+      return {
+        reply:
+          "Starting your task now. The agents will take a couple of minutes, and I will read the summary when it is ready.",
+        action: "start_task",
+        taskText: null,
+        view: null,
+        followUp: false,
+      };
+    }
+    if (/^(hi|hello|hey|namaste)\b/.test(lower) && text.length < 40) {
+      return {
+        reply:
+          "Hello! I am Spark. Tell me one task — research, a plan, a report, an analysis — and my agent team will work on it. What would you like to do?",
+        action: "none",
+        taskText: null,
+        view: null,
+        followUp: true,
+      };
+    }
+    if (
+      /\b(what can you do|how do you work|how does (this|it) work|what is this app)\b/.test(lower)
+    ) {
+      return {
+        reply:
+          "Give me one task and my Manager splits it for research, data, coding and analysis agents, then combines everything into one report with charts and code. You can also attach a file — a spreadsheet, a PDF, a document or an image — and the team will work from it. What task shall we start with?",
+        action: "none",
+        taskText: null,
+        view: null,
+        followUp: true,
+      };
+    }
+    const taskLike =
+      text.trim().length >= 18 ||
+      /\b(research|analyse|analyze|plan|create|make|build|write|summar|report|compare|find|prepare|design|calculate|list)\b/.test(lower);
+    if (taskLike) {
+      const taskText = text.charAt(0).toUpperCase() + text.slice(1);
+      return {
+        reply: `Got it — I have put that in the task box. Say start task when you are ready, or tell me anything you want changed.`,
+        action: "fill_task",
+        taskText,
+        view: null,
+        followUp: true,
+      };
+    }
+    return {
+      reply: `I heard you. Could you tell me a little more — is that a task you want the team to work on, or a question I can answer?`,
+      action: "none",
+      taskText: null,
+      view: null,
+      followUp: true,
+    };
   }
 
   function clearVoiceStartWatchdog() {
@@ -2400,8 +2635,27 @@ export function App() {
     clearVoiceStartWatchdog();
     voiceSessionRef.current = false;
     setVoiceSession(false);
+    setVoiceMicBlocked(false);
+    setVoicePanelOpen(false);
     recognizerRef.current?.stop();
     setListening(false);
+  }
+
+  // The microphone can't be used in this browser view (unsupported,
+  // blocked, or it never actually started): the session ends, but the
+  // panel stays open with a clear message saying so. There is no typing
+  // fallback — the voice assistant is voice-only, so the way back in is
+  // fixing the mic (or switching browser) and tapping Talk to Spark
+  // again.
+  function showMicUnavailable(message: string) {
+    clearVoiceStartWatchdog();
+    recognizerRef.current?.stop();
+    setListening(false);
+    voiceSessionRef.current = false;
+    setVoiceSession(false);
+    setVoiceMicBlocked(true);
+    setVoicePanelOpen(true);
+    setVoiceNote(message);
   }
 
   function startListening() {
@@ -2410,14 +2664,13 @@ export function App() {
     clearVoiceStartWatchdog();
     // If the mic never actually starts — no start event, no result, no
     // error — this browser view is ignoring recognition (common inside an
-    // app's built-in browser). Say so plainly and end the session rather
-    // than leaving the button lit with nothing happening.
+    // app's built-in browser). Say so plainly in the panel rather than
+    // leaving the button lit with nothing happening.
     voiceStartWatchdogRef.current = setTimeout(() => {
       voiceStartWatchdogRef.current = null;
       if (!voiceSessionRef.current) return;
-      endVoiceSession();
-      setVoiceNote(
-        "The microphone didn't start in this browser view — it may not allow mic access. Open this page in Chrome or Edge, or type your task below — typing works fully.",
+      showMicUnavailable(
+        "The microphone didn't start in this browser view — it may not allow mic access. Allow microphone access for this site in your browser settings, or open this page in Chrome or Edge, then tap Talk to Spark to try again.",
       );
     }, 6000);
     const rec = createRecognizer({
@@ -2433,11 +2686,14 @@ export function App() {
       },
       onError: (m, fatal) => {
         clearVoiceStartWatchdog();
-        setVoiceNote(m);
-        // A blocked mic or a missing microphone can't fix itself on the
-        // next listen — end the session cleanly so the button never sits
-        // in a "voice on" state that silently does nothing.
-        if (fatal) endVoiceSession();
+        if (fatal) {
+          // A blocked mic or a missing microphone can't fix itself on the
+          // next listen: end the session and say so plainly in the panel.
+          // The assistant is voice-only — there is no typing fallback.
+          showMicUnavailable(m);
+        } else {
+          setVoiceNote(m);
+        }
       },
       onEnd: () => {
         clearVoiceStartWatchdog();
@@ -2446,8 +2702,9 @@ export function App() {
     });
     if (!rec) {
       clearVoiceStartWatchdog();
-      setVoiceNote("Voice input isn't supported in this browser — try Chrome or Edge.");
-      endVoiceSession();
+      showMicUnavailable(
+        "The microphone isn't available in this browser view. Open this page in Chrome or Edge on desktop or Android to talk to Spark by voice.",
+      );
       return;
     }
     recognizerRef.current = rec;
@@ -2575,13 +2832,31 @@ export function App() {
       return;
     }
 
-    // Everything else: Spark thinks and replies like in chat.
+    // Everything else: Spark thinks and replies like in chat. If the reply
+    // call cannot be completed at all, Spark answers on-device from the
+    // words just spoken (localVoiceFallback) — the conversation never
+    // dead-ends in an error message.
     setVoiceThinking(true);
-    try {
-      const res = await voiceReplyMut.mutateAsync({
+    let res: VoiceResult;
+    const callVoiceReply = () =>
+      voiceReplyMut.mutateAsync({
         message: text,
         turns: voiceTurnsRef.current.slice(0, -1),
       });
+    try {
+      res = await callVoiceReply();
+    } catch {
+      // One retry before degrading: a single dropped request (connection
+      // blip, service hiccup) used to drop the conversation straight to
+      // the canned on-device answer even though a second attempt a moment
+      // later would have produced Spark's real reply.
+      try {
+        res = await callVoiceReply();
+      } catch {
+        res = localVoiceFallback(text);
+      }
+    }
+    try {
       pushVoiceTurn("assistant", res.reply);
       setVoiceNote(null);
       if (res.action === "navigate" && res.view && res.view in VIEW_LABELS) {
@@ -2605,11 +2880,6 @@ export function App() {
         return;
       }
       speakAndMaybeListen(res.reply, res.followUp);
-    } catch {
-      const msg = "Sorry — I couldn't think of a reply just now. Try again, or type your task below.";
-      pushVoiceTurn("assistant", msg);
-      setVoiceNote("The voice assistant couldn't reply — check your connection and try again.");
-      if (voiceSessionRef.current) setTimeout(() => startListening(), 400);
     } finally {
       setVoiceThinking(false);
     }
@@ -2625,14 +2895,24 @@ export function App() {
         return;
       }
       // The session is on but idle — e.g. Spark heard nothing and the mic
-      // closed. Tapping again must listen again, not switch voice off.
+      // closed. Tapping again reopens the panel and listens again — it
+      // never silently switches voice off.
+      setVoicePanelOpen(true);
       setVoiceNote(null);
       startListening();
       return;
     }
+    // Starting: the panel opens first, so whatever happens next — mic
+    // prompt, listening state, or a blocked-mic explanation — is visible
+    // right where the user tapped, on every view.
+    setVoicePanelOpen(true);
+    setVoiceMicBlocked(false);
     if (!recognitionSupported) {
-      setVoiceNote(
-        "Voice input isn't supported in this browser view — open this page in Chrome or Edge on desktop or Android, or type your task below. Everything works by typing.",
+      // No speech recognition in this browser view: say so plainly in
+      // the panel. The assistant is voice-only — there is no typing
+      // fallback to switch to.
+      showMicUnavailable(
+        "Voice isn't supported in this browser view, so Spark can't listen here. Open this page in Chrome or Edge on desktop or Android to talk to Spark by voice.",
       );
       return;
     }
@@ -2974,7 +3254,7 @@ export function App() {
                     <div className="border-b border-[var(--border)] px-4 py-3">
                       <p className="truncate text-sm font-bold">{profile.name ?? profile.identifier}</p>
                       <p className="truncate text-[12px] text-[var(--dim)]">
-                        {profile.name ? profile.identifier : profile.kind === "email" ? "Email account" : "Phone account"}
+                        {profile.name ? profile.identifier : "Email account"}
                       </p>
                     </div>
                     <button
@@ -3022,7 +3302,7 @@ export function App() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-bold">{profile.name ?? profile.identifier}</span>
                   <span className="block truncate text-[11px] text-[var(--dim)]">
-                    {profile.name ? profile.identifier : profile.kind === "email" ? "Email account" : "Phone account"}
+                    {profile.name ? profile.identifier : "Email account"}
                   </span>
                 </span>
                 <ChevronDown
@@ -3036,17 +3316,10 @@ export function App() {
             <div>
               <button
                 type="button"
-                onClick={() => openAuth("in")}
+                onClick={() => openAuth()}
                 className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 text-sm font-bold transition-colors hover:border-[var(--accent)]"
               >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => openAuth("up")}
-                className="mt-1.5 w-full px-4 py-1 text-[12px] font-semibold text-[var(--dim)] transition-colors hover:text-[var(--text)]"
-              >
-                New here? Create an account
+                Log in
               </button>
             </div>
           )}
@@ -3504,40 +3777,33 @@ export function App() {
           {/* ---- Voice assistant bar: talk to Spark ---- */}
           <div className="mt-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              {recognitionSupported ? (
-                <button
-                  type="button"
-                  onClick={() => void toggleVoiceSession()}
-                  aria-pressed={voiceSession}
-                  aria-label={
-                    voiceSession
-                      ? listening || voiceThinking || speaking
-                        ? "End voice conversation with Spark"
-                        : "Listen again — voice conversation with Spark is on"
-                      : "Talk to Spark — voice assistant"
-                  }
-                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-bold transition-colors ${listening ? "node-live" : ""}`}
-                  style={{
-                    background: voiceSession ? "var(--accent)" : "var(--surface-3)",
-                    color: voiceSession ? "var(--accent-ink)" : "var(--text)",
-                    border: "1px solid var(--border)",
-                  }}
-                >
-                  {listening ? <Square size={14} /> : <Mic size={15} />}
-                  {listening
-                    ? "Listening… tap to end"
-                    : voiceThinking
-                      ? "Spark is thinking…"
-                      : voiceSession
-                        ? "Voice on — tap to talk again"
-                        : "Talk to Spark"}
-                </button>
-              ) : (
-                <p className="flex items-start gap-1.5 text-[13px] leading-relaxed text-[var(--dim)]">
-                  <MicOff size={14} className="mt-0.5 shrink-0" />
-                  Voice input isn't supported in this browser — try Chrome or Edge on desktop or Android. Typing works as usual.
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={() => void toggleVoiceSession()}
+                aria-pressed={voiceSession}
+                aria-label={
+                  voiceSession
+                    ? listening || voiceThinking || speaking
+                      ? "End voice conversation with Spark"
+                      : "Listen again — voice conversation with Spark is on"
+                    : "Talk to Spark — voice assistant"
+                }
+                className={`flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-bold transition-colors ${listening ? "node-live" : ""}`}
+                style={{
+                  background: voiceSession ? "var(--accent)" : "var(--surface-3)",
+                  color: voiceSession ? "var(--on-accent)" : "var(--text)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                {listening ? <Square size={14} /> : <Mic size={15} />}
+                {listening
+                  ? "Listening… tap to end"
+                  : voiceThinking
+                    ? "Spark is thinking…"
+                    : voiceSession
+                      ? "Voice on — tap to talk again"
+                      : "Talk to Spark"}
+              </button>
               {synthesisSupported && speaking && (
                 <button
                   type="button"
@@ -3733,6 +3999,7 @@ export function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <AttachmentKindIcon kind={attachment.kind} />
                 <span className="text-sm font-semibold">{attachment.name}</span>
+                <span className="font-telemetry text-[11px] text-[var(--dim)]">{attachment.sizeLabel}</span>
                 <span className="font-telemetry text-[11px] text-[var(--dim)]">
                   {attachment.kind === "csv"
                     ? `${datasetRows} data rows — the Data Agent computes statistics from this file in code`
@@ -4523,24 +4790,17 @@ export function App() {
             ) : (
               <div className="mt-3.5 flex flex-wrap items-center gap-3">
                 <p className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--dim)]">
-                  You're not signed in. Sign in with your email or phone number and a
-                  one-time code — no password — and the login is saved so you can
-                  sign back in any time.
+                  You're not logged in. Log in with your name and email address and
+                  the verification code sent to that email — the login is saved so
+                  you go straight in on your next visit.
                 </p>
                 <button
                   type="button"
-                  onClick={() => openAuth("in")}
+                  onClick={() => openAuth()}
                   className="btn-3d rounded-full px-5 py-2.5 text-sm font-bold"
                   style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
                 >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuth("up")}
-                  className="rounded-full border border-[var(--border)] px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-2)]"
-                >
-                  Create account
+                  Log in
                 </button>
               </div>
             )}
@@ -4611,7 +4871,7 @@ export function App() {
             <p className="mt-2 text-[13px] leading-relaxed text-[var(--dim)]">
               {recognitionSupported
                 ? "Talk to Spark from the Orchestra page or the mic button: dictate a task, ask a question, or say “start task” / “go to Tasks”. Spark replies out loud, explains what it's doing, and asks a follow-up when something is unclear. The microphone is only asked for when you tap the mic."
-                : "Voice input isn't supported in this browser — try Chrome or Edge on desktop or Android. Report read-outs still work where speech is supported."}
+                : "Voice isn't supported in this browser view, so Talk to Spark can't listen here — the voice assistant is voice-only. Open this page in Chrome or Edge on desktop or Android to use it."}
               {voiceMuted ? " The voice assistant is currently muted (unmute it on the Orchestra page)." : ""}
             </p>
           </div>
@@ -4731,7 +4991,7 @@ export function App() {
             <li><strong className="text-[var(--text)]">⌘K / Ctrl+K</strong> — open search: jump to any page, use case or past run.</li>
             <li><strong className="text-[var(--text)]">Esc</strong> — close search or the menu.</li>
             <li><strong className="text-[var(--text)]">Resume run</strong> — an interrupted run picks up from its last passed step; finished steps are never re-done.</li>
-            <li><strong className="text-[var(--text)]">Talk to Spark</strong> — tap the mic (bottom right, or in the composer) and just talk: dictate a task, ask a question, or say “start task”, “go to Tasks”, “read the report”. Spark answers out loud like in chat, explains what it's doing, and asks a short follow-up when something is unclear — after it asks, the mic opens again so you can simply answer. Say “stop speaking” or tap Stop to silence it, and “end conversation” to switch voice off. The microphone is only ever asked for when you tap the mic; if the mic is blocked — common inside an app's built-in browser, which may never have been given mic access — Spark says so on screen: allow microphone access for the site, or open the page in Chrome, then tap again. If your browser has no speech support at all, a note says so instead (Chrome or Edge work best).</li>
+            <li><strong className="text-[var(--text)]">Talk to Spark</strong> — tap the mic (bottom right, or in the composer) and just talk: dictate a task, ask a question, or say “start task”, “go to Tasks”, “read the report”. Spark answers out loud like in chat, explains what it's doing, and asks a short follow-up when something is unclear — after it asks, the mic opens again so you can simply answer. Say “stop speaking” or tap Stop to silence it, and “end conversation” to switch voice off. The microphone is only ever asked for when you tap the mic; if the mic is blocked or unavailable — common inside an app's built-in browser, which may never have been given mic access — the voice panel says so plainly. Talk to Spark is voice-only, so allow microphone access for the site or open the page in Chrome or Edge, then tap Talk to Spark again.</li>
           </ul>
           <h3 className="mt-7 text-lg font-bold tracking-tight">Frequently asked questions</h3>
           <div className="mt-3 space-y-2.5">
@@ -4754,11 +5014,11 @@ export function App() {
               },
               {
                 q: "Where do my runs and files live?",
-                a: "Runs, steps, message logs and attachments are stored in this workspace's own database inside Muse. Your account (name plus email or phone number) is stored in the same database so you can sign back in with a one-time code; your session token and settings stay in this browser. You can delete any run — or all of them — from the Tasks page or Settings.",
+                a: "Runs, steps, message logs and attachments are stored in this workspace's own database inside Muse. Your account (name plus email address) is stored in the same database so you can sign back in with an emailed verification code; your session token and settings stay in this browser. You can delete any run — or all of them — from the Tasks page or Settings.",
               },
               {
                 q: "How do I sign in or create an account?",
-                a: "Tap Sign in (or Create account the first time), choose Email or Phone number, and enter it — you get a 6-digit one-time code, no password needed. Enter the code and you're in; the account is saved, so the same email or number signs you in on any later visit. This workspace has no email/SMS provider connected yet, so for now the code is shown right in the sign-in box instead of being delivered.",
+                a: "The login pops up when you open the site. Enter your name and your email address — a 6-digit verification code is sent privately to that email inbox, addressed to the exact address you entered and sent by the server's email provider (Resend). The log-in box shows the delivery happening and only says “delivered” once a send is confirmed; if the email can't be sent, it tells you why. Enter the code from your mail and you're in; the account is saved, so the same email logs you in on any later visit, and a saved login takes you straight in without the pop-up. There is no phone number and no password, and the code is never shown on this screen. If a code genuinely can't be delivered, the box says why instead of pretending — and offers “Continue without signing in”, since everything in the app works without an account.",
               },
               {
                 q: "Can I trust the numbers in a report?",
@@ -4928,7 +5188,7 @@ export function App() {
               },
               {
                 t: "Password-free sign-in, saved for next time",
-                b: "You sign in with your email or phone number and a 6-digit one-time code — there is no password to store or leak. Your account (name plus email or phone) is saved in the workspace database so the same login works on your next visit; codes and session tokens are kept only as SHA-256 hashes, codes expire in 10 minutes, and signing out ends the session, not your runs. Until an email/SMS provider is connected to this workspace, the code is shown in the sign-in box instead of being delivered.",
+                b: "You sign in with your name and email address and a 6-digit verification code — there is no password to store or leak, and no phone number is asked for. The code is delivered privately to your own email inbox and is never shown on the sign-in screen: when the server has an email provider configured (keys read from server environment variables, never hard-coded) the provider sends it, and otherwise no code can be sent at all — set RESEND_API_KEY and OTP_EMAIL_FROM in Render → Environment first. The sign-in box shows whether it truly went through; if the email can't be sent, the box says so instead of pretending. Your account (name plus email address) is saved in the workspace database so the same login works on your next visit; codes and session tokens are kept only as SHA-256 hashes, codes expire in 10 minutes, and signing out ends the session, not your runs.",
               },
               {
                 t: "Runs live in your private workspace",
@@ -4963,7 +5223,7 @@ export function App() {
           <h2 className="text-depth mt-1.5 text-3xl font-extrabold tracking-tight">Privacy</h2>
           <div className="mt-4 space-y-4 text-sm leading-relaxed text-[var(--dim)]">
             <p><strong className="text-[var(--text)]">What is stored.</strong> When you run a task, the workspace stores the task text, any context you add, the extracted text of attachments (and the image/PDF file itself, for preview), each agent's steps and outputs, the hand-off message log, and the final report. That is what lets you reopen, resume and download runs later.</p>
-            <p><strong className="text-[var(--text)]">Your account.</strong> When you create an account, your name and your email address or phone number are stored in the workspace database so you can sign in again with a one-time code. One-time codes and session tokens are stored only as hashes; codes expire in 10 minutes. This browser keeps your session token and your settings (workspace name, theme, notification and voice preferences, reduce motion) in its local storage. Voice conversations run through your browser's own speech services and the same model the agents use — spoken messages are handled like typed ones.</p>
+            <p><strong className="text-[var(--text)]">Your account.</strong> When you log in, your name and your email address are stored in the workspace database so you can sign in again with an emailed verification code. Verification codes and session tokens are stored only as hashes; codes expire in 10 minutes. This browser keeps your session token and your settings (workspace name, theme, notification and voice preferences, reduce motion) in its local storage. Voice conversations run through your browser's own speech services and the same model the agents use — spoken messages are handled like typed ones.</p>
             <p><strong className="text-[var(--text)]">Web research.</strong> For tasks that need outside facts, the Research agent sends search queries — derived from your task text — to a web search service and cites what it finds. Don't put secrets in a task you ask it to research.</p>
             <p><strong className="text-[var(--text)]">No advertising, no sale of data.</strong> Nothing on this page tracks you for ads or sells information. There are no third-party analytics here.</p>
             <p><strong className="text-[var(--text)]">Your controls.</strong> Delete any run from the Tasks page or all runs from Settings; deletion removes the run's steps, messages and stored attachment. Signing out only ends the session on this device — it does not delete runs.</p>
@@ -5027,33 +5287,81 @@ export function App() {
       </footer>
       </div>
 
-      {/* ================= Floating voice controls ================= */}
-      <div
-        className="fixed bottom-5 right-4 z-40 flex flex-col items-end gap-2"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        {voiceNote && view !== "orchestra" && (
-          <button
-            type="button"
-            onClick={() => setVoiceNote(null)}
-            aria-label={`Voice message: ${voiceNote} Tap to dismiss.`}
-            className="max-w-[78vw] rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-left text-[12px] font-semibold leading-snug shadow-[var(--shadow-panel)] sm:max-w-xs"
-            style={{ color: "var(--text)" }}
+      {/* ================= Floating voice controls + panel ================= */}
+      <div className="fixed bottom-safe-offset-5 right-4 z-40 flex flex-col items-end gap-2">
+        {voicePanelOpen && (
+          <div
+            className="w-[86vw] max-w-sm rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-pop)]"
+            role="dialog"
+            aria-label="Voice conversation with Spark"
           >
-            {voiceNote}
-            <span className="mt-0.5 block text-[10px] font-bold uppercase tracking-wider text-[var(--dim)]">
-              Tap to dismiss
-            </span>
-          </button>
-        )}
-        {voiceSession && view !== "orchestra" && (
-          <span
-            className="font-telemetry rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[10px] font-semibold tracking-widest shadow-[var(--shadow-panel)]"
-            style={{ color: "var(--accent-2)" }}
-            aria-live="polite"
-          >
-            {listening ? "LISTENING…" : voiceThinking ? "SPARK IS THINKING…" : "VOICE ON"}
-          </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${listening ? "node-running" : ""}`}
+                style={{ background: listening ? "var(--fail)" : "var(--accent-2)" }}
+                aria-hidden="true"
+              />
+              <p className="min-w-0 flex-1 text-[13px] font-bold" aria-live="polite">
+                {listening
+                  ? voiceHeard
+                    ? `Hearing: “${voiceHeard}”`
+                    : "Listening — speak now…"
+                  : voiceThinking
+                    ? "Spark is thinking…"
+                    : speaking
+                      ? "Spark is speaking…"
+                      : voiceMicBlocked
+                        ? "Microphone unavailable"
+                        : "Voice on"}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  endVoiceSession();
+                  stopSpeaking();
+                  setVoiceNote("Voice assistant off.");
+                }}
+                aria-label="End voice conversation"
+                className="shrink-0 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] font-bold transition-colors hover:bg-[var(--surface-3)]"
+              >
+                End
+              </button>
+            </div>
+            {voiceNote && (
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--text)]">{voiceNote}</p>
+            )}
+            {voiceTurns.length > 0 && (
+              <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5" aria-label="Voice conversation so far">
+                {voiceTurns.slice(-3).map((t, i) => (
+                  <p key={i} className="text-[13px] leading-relaxed">
+                    <span className="font-telemetry mr-1.5 text-[10px] font-semibold tracking-widest" style={{ color: t.role === "user" ? "var(--dim)" : "var(--accent-2)" }}>
+                      {t.role === "user" ? "YOU" : "SPARK"}
+                    </span>
+                    <span className={t.role === "user" ? "text-[var(--dim)]" : ""}>{t.text}</span>
+                  </p>
+                ))}
+              </div>
+            )}
+            {voiceMicBlocked && (
+              <button
+                type="button"
+                onClick={() => void toggleVoiceSession()}
+                className="mt-3 flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-opacity hover:opacity-90"
+                style={{ background: "var(--accent)", color: "var(--on-accent)" }}
+              >
+                <Mic size={14} /> Try the microphone again
+              </button>
+            )}
+            {speaking && (
+              <button
+                type="button"
+                onClick={stopSpeaking}
+                className="mt-2.5 flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-[var(--surface-3)]"
+              >
+                <Square size={12} /> Stop speaking
+              </button>
+            )}
+          </div>
         )}
         {speaking && (
           <button
@@ -5081,7 +5389,7 @@ export function App() {
             style={{
               background:
                 "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
-              color: "var(--accent-ink)",
+              color: "var(--on-accent)",
               boxShadow: "var(--shadow-btn)",
               border: voiceSession ? "2px solid var(--accent-2)" : "2px solid transparent",
             }}
@@ -5092,7 +5400,7 @@ export function App() {
           <button
             type="button"
             onClick={() => void toggleVoiceSession()}
-            aria-label="Voice input isn't supported in this browser — tap for details"
+            aria-label="Talk to Spark — voice assistant (voice isn't supported in this browser)"
             className="flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-panel)] transition-colors hover:bg-[var(--surface-2)]"
             style={{ color: "var(--dim)" }}
           >
@@ -5157,21 +5465,21 @@ export function App() {
         </div>
       )}
 
-      {/* ================= Sign-in / sign-up (email or phone + OTP) ================= */}
+      {/* ================= Log in (name + email, emailed verification code) ================= */}
       {authOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center px-4"
           role="dialog"
           aria-modal="true"
-          aria-label={authTab === "in" ? "Sign in" : "Create account"}
+          aria-label="Log in"
         >
           <button
             type="button"
-            aria-label="Close sign in"
+            aria-label="Close log in"
             className="absolute inset-0 bg-black/65"
             onClick={() => setAuthOpen(false)}
           />
-          <div className="hud-frame relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-pop)] sm:p-7">
+          <div className="hud-frame relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overflow-x-clip rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-pop)] sm:p-7">
             <span className="glow-blob glow-cyan -right-16 -top-20 h-48 w-48 opacity-50" aria-hidden="true" />
             <span className="glow-blob glow-royal -bottom-24 -left-16 h-52 w-52 opacity-40" aria-hidden="true" />
             <div className="relative flex flex-col items-center text-center">
@@ -5190,50 +5498,17 @@ export function App() {
                 MULTI-AGENT ORCHESTRA
               </p>
               <h2 className="mt-2 text-2xl font-extrabold tracking-tight">
-                {authStep === "code"
-                  ? "Enter your code"
-                  : authTab === "in"
-                    ? "Welcome back"
-                    : "Create your account"}
+                {authStep === "code" ? "Check your email" : "Log in"}
               </h2>
               <p className="mt-1 text-sm text-[var(--dim)]">
                 {authStep === "code"
-                  ? `Enter the 6-digit code for ${authIdentifier.trim()}.`
-                  : authTab === "in"
-                    ? "Sign in with a one-time code — no password to remember."
-                    : "Sign up with your email or phone number and a one-time code. Your login is saved, so you can sign in again any time."}
+                  ? `Enter the 6-digit verification code we sent to ${authIdentifier.trim()}.`
+                  : "Enter your name and email address — we send a verification code to that email. Enter the code from your mail and you're in; your login is saved for next time."}
               </p>
             </div>
 
             {authStep === "details" && (
               <>
-                <div className="relative mt-5 grid grid-cols-2 gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-1" role="tablist" aria-label="Sign in or create account">
-                  {(
-                    [
-                      { key: "in", label: "Sign in" },
-                      { key: "up", label: "Create account" },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === t.key}
-                      onClick={() => {
-                        setAuthTab(t.key);
-                        setAuthError(null);
-                      }}
-                      className="rounded-full px-4 py-2 text-sm font-bold transition-colors"
-                      style={{
-                        background: authTab === t.key ? "var(--accent)" : "transparent",
-                        color: authTab === t.key ? "var(--accent-ink)" : "var(--dim)",
-                      }}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-
                 <form
                   className="relative mt-5"
                   onSubmit={(e) => {
@@ -5241,72 +5516,60 @@ export function App() {
                     sendCode();
                   }}
                 >
-                  {authTab === "up" && (
-                    <div>
-                      <label htmlFor="auth-name" className="block text-sm font-bold">Your name</label>
-                      <input
-                        id="auth-name"
-                        type="text"
-                        {...FIELDS.verifyOtp.name}
-                        autoComplete="name"
-                        value={authName}
-                        onChange={(e) => setAuthName(e.target.value)}
-                        placeholder="Enter your name"
-                        className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-                      />
-                    </div>
-                  )}
-                  <div className={authTab === "up" ? "mt-4" : ""}>
-                    <span className="block text-sm font-bold" id="auth-method-label">Sign in with</span>
-                    <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-1" role="radiogroup" aria-labelledby="auth-method-label">
-                      {(
-                        [
-                          { key: "email", label: "Email" },
-                          { key: "phone", label: "Phone number" },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.key}
-                          type="button"
-                          role="radio"
-                          aria-checked={authKind === m.key}
-                          onClick={() => {
-                            setAuthKind(m.key);
-                            setAuthError(null);
-                          }}
-                          className="rounded-full px-3 py-1.5 text-[13px] font-bold transition-colors"
-                          style={{
-                            background: authKind === m.key ? "var(--accent)" : "transparent",
-                            color: authKind === m.key ? "var(--accent-ink)" : "var(--dim)",
-                          }}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div>
+                    <label htmlFor="auth-name" className="block text-sm font-bold">Your name</label>
+                    <input
+                      id="auth-name"
+                      type="text"
+                      {...FIELDS.verifyOtp.name}
+                      autoComplete="name"
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      placeholder="Enter your name"
+                      className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                    />
                   </div>
                   <div className="mt-4">
                     <label htmlFor="auth-identifier" className="block text-sm font-bold">
-                      {authKind === "email" ? "Email address" : "Phone number"}
+                      Email address
                     </label>
                     <input
                       id="auth-identifier"
                       {...FIELDS.requestOtp.identifier}
-                      type={authKind === "email" ? "email" : "tel"}
-                      autoComplete={authKind === "email" ? "email" : "tel"}
+                      type="email"
+                      autoComplete="email"
                       value={authIdentifier}
                       onChange={(e) => setAuthIdentifier(e.target.value)}
-                      placeholder={authKind === "email" ? "Enter your email address" : "+91 98XXX XXXXX"}
+                      placeholder="Enter your email address"
                       className="mt-1.5 w-full rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-sm outline-none transition-shadow placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
                     />
-                    {authKind === "phone" && (
-                      <p className="mt-1.5 text-[12px] text-[var(--dim)]">Include your country code, e.g. +91 for India.</p>
-                    )}
                   </div>
                   {authError && (
                     <p className="mt-2.5 flex items-center gap-1.5 text-[13px]" style={{ color: "var(--fail)" }}>
                       <AlertTriangle size={14} /> {authError}
                     </p>
+                  )}
+                  {authNotice && (
+                    <div
+                      className="mt-3 rounded-[12px] border px-4 py-3"
+                      style={{
+                        borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
+                        background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.14), rgb(from var(--accent) r g b / 0.08))",
+                      }}
+                    >
+                      <p className="text-[13px] leading-relaxed">{authNotice}</p>
+                      <button
+                        type="button"
+                        onClick={() => setAuthOpen(false)}
+                        className="btn-3d mt-3 w-full rounded-full px-5 py-2.5 text-[13px] font-extrabold"
+                        style={{
+                          background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
+                          color: "var(--accent-ink)",
+                        }}
+                      >
+                        Continue without signing in →
+                      </button>
+                    </div>
                   )}
                   <button
                     type="submit"
@@ -5317,35 +5580,18 @@ export function App() {
                       color: "var(--accent-ink)",
                     }}
                   >
-                    {requestOtpMut.isPending ? "Sending code…" : "Send code →"}
+                    {requestOtpMut.isPending ? "Sending…" : "Send verification code →"}
                   </button>
                   <p className="mt-3.5 flex items-start justify-center gap-1.5 text-center text-[12px] leading-relaxed text-[var(--dim)]">
                     <AbstractMark kind="lock" size={12} color="var(--dim)" />
                     <span>
-                      Codes expire in 10 minutes and are stored only as hashes. No email/SMS
-                      provider is connected to this workspace yet, so your code is shown on
-                      the next screen instead of being delivered.
+                      Your verification code is sent privately to the email address you
+                      enter above — it is never shown on this screen. No phone number,
+                      no password. Codes expire in 10 minutes and are stored only as
+                      hashes.
                     </span>
                   </p>
                 </form>
-
-                <p className="relative mt-4 border-t border-[var(--border)] pt-4 text-center text-sm text-[var(--dim)]">
-                  {authTab === "in" ? (
-                    <>
-                      Don't have an account?{" "}
-                      <button type="button" className="font-bold" style={{ color: "var(--accent-2)" }} onClick={() => { setAuthTab("up"); setAuthError(null); }}>
-                        Create one ›
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      Already have an account?{" "}
-                      <button type="button" className="font-bold" style={{ color: "var(--accent-2)" }} onClick={() => { setAuthTab("in"); setAuthError(null); }}>
-                        Sign in ›
-                      </button>
-                    </>
-                  )}
-                </p>
               </>
             )}
 
@@ -5359,25 +5605,69 @@ export function App() {
                     return;
                   }
                   setAuthError(null);
+                  setAuthNotice(null);
                   verifyOtpMut.mutate();
                 }}
               >
-                {demoCode && (
+                {otpNotice && (
                   <div
                     className="rounded-[12px] border px-4 py-3 text-center"
                     style={{
                       borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
                       background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.16), rgb(from var(--accent) r g b / 0.1))",
-                      boxShadow: "0 0 24px rgb(from var(--accent-2) r g b / 0.25)",
                     }}
                   >
-                    <p className="font-telemetry text-[10px] font-semibold tracking-[0.22em] text-[var(--dim)]">YOUR ONE-TIME CODE</p>
-                    <p className="font-telemetry mt-1 text-3xl font-semibold tracking-[0.3em]" style={{ color: "var(--accent-2)" }}>
-                      {demoCode.slice(0, 3)} {demoCode.slice(3)}
+                    <p className="flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                      <AbstractMark kind="mail" size={14} color="var(--accent-2)" />
+                      {otpNotice}
                     </p>
                     <p className="mt-1 text-[12px] text-[var(--dim)]">
-                      Shown here because no email/SMS provider is connected yet — it expires in 10 minutes.
+                      The code was sent only to your own email address — it is never shown on this screen.
                     </p>
+                  </div>
+                )}
+                {otpDelivery && (
+                  <div
+                    className="mt-3 rounded-[12px] border px-4 py-3"
+                    style={{
+                      borderColor:
+                        otpDelivery.status === "failed"
+                          ? "rgb(from var(--fail) r g b / 0.6)"
+                          : "var(--border)",
+                      background: "var(--surface-2)",
+                    }}
+                    role="status"
+                  >
+                    {otpDelivery.status === "sending" && (
+                      <div>
+                        <p className="flex items-center gap-2 text-[13px] font-semibold">
+                          <span className="node-running h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--accent-2)" }} aria-hidden="true" />
+                          Sending your code now — it can take a minute to arrive. This line updates when it's sent.
+                        </p>
+                        <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--dim)]">
+                          The code goes to {authIdentifier.trim()} — the email address you entered — so check that inbox (and spam). It is sent by the server's email provider (Resend). If delivery can't be confirmed, this line will say why instead of leaving you waiting.
+                        </p>
+                      </div>
+                    )}
+                    {otpDelivery.status === "sent" && (
+                      <p className="flex items-center gap-2 text-[13px] font-semibold">
+                        <AbstractMark kind="seal" size={14} color="var(--pass)" />
+                        Code delivered{otpDelivery.channel ? ` via ${otpDelivery.channel}` : ""} to {authIdentifier.trim()} — check your inbox and enter it below.
+                      </p>
+                    )}
+                    {otpDelivery.status === "failed" && (
+                      <div>
+                        <p className="flex items-start gap-2 text-[13px] font-semibold" style={{ color: "var(--fail)" }}>
+                          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                          <span>
+                            The code couldn't be delivered{otpDelivery.note ? `: ${otpDelivery.note}` : "."}{" "}
+                            <span className="font-normal text-[var(--text)]">
+                              No code will arrive in this inbox. You are not stuck: resend to try again, or go back and check the email address.
+                            </span>
+                          </span>
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className="mt-4">
@@ -5399,6 +5689,28 @@ export function App() {
                     <AlertTriangle size={14} /> {authError}
                   </p>
                 )}
+                {authNotice && (
+                  <div
+                    className="mt-3 rounded-[12px] border px-4 py-3"
+                    style={{
+                      borderColor: "rgb(from var(--accent-2) r g b / 0.55)",
+                      background: "linear-gradient(150deg, rgb(from var(--accent-2) r g b / 0.14), rgb(from var(--accent) r g b / 0.08))",
+                    }}
+                  >
+                    <p className="text-[13px] leading-relaxed">{authNotice}</p>
+                    <button
+                      type="button"
+                      onClick={() => setAuthOpen(false)}
+                      className="btn-3d mt-3 w-full rounded-full px-5 py-2.5 text-[13px] font-extrabold"
+                      style={{
+                        background: "linear-gradient(160deg, color-mix(in srgb, var(--accent-2) 65%, #ffffff), var(--accent) 55%, color-mix(in srgb, var(--accent) 72%, #000000))",
+                        color: "var(--accent-ink)",
+                      }}
+                    >
+                      Continue without signing in →
+                    </button>
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={verifyOtpMut.isPending}
@@ -5408,35 +5720,34 @@ export function App() {
                     color: "var(--accent-ink)",
                   }}
                 >
-                  {verifyOtpMut.isPending
-                    ? "Checking code…"
-                    : authTab === "in"
-                      ? "Verify & sign in →"
-                      : "Verify & create account →"}
+                  {verifyOtpMut.isPending ? "Checking code…" : "Verify & log in →"}
                 </button>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[13px] font-semibold">
+                <div className="mt-4 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={requestOtpMut.isPending}
+                    disabled={requestOtpMut.isPending || resendLeft > 0}
                     onClick={() => requestOtpMut.mutate()}
-                    className="disabled:opacity-60"
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-[13px] font-extrabold transition-colors disabled:opacity-60"
                     style={{ color: "var(--accent-2)" }}
                   >
-                    {requestOtpMut.isPending ? "Sending…" : "Resend code"}
+                    {requestOtpMut.isPending
+                      ? "Sending…"
+                      : resendLeft > 0
+                        ? `Resend code in ${resendLeft}s`
+                        : "Resend code"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setAuthStep("details");
-                      setDemoCode(null);
-                      setAuthCode("");
-                      setAuthError(null);
-                    }}
-                    className="text-[var(--dim)] transition-colors hover:text-[var(--text)]"
+                    onClick={backToDetails}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-[13px] font-extrabold text-[var(--text)] transition-colors"
                   >
-                    Use a different {authKind === "email" ? "email" : "number"}
+                    ← Go back
                   </button>
                 </div>
+                <p className="mt-3 text-center text-[13px] font-semibold text-[var(--dim)]">
+                  Code not arriving? Check your spam folder — or go back and make
+                  sure the email address is right, then resend.
+                </p>
               </form>
             )}
           </div>
