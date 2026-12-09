@@ -1,6 +1,6 @@
 # Multi-Agent Orchestra — Standalone v30 (Render-deployable)
 
-One task in, a finished report out. The Manager breaks a task into
+The Manager breaks a task into
 subtasks, Research, Data, Coding and Analysis agents do their parts in
 sequence — each building on the last one's accepted output — Validation
 checks the work, and you get one combined report with charts, tables
@@ -66,7 +66,7 @@ database) that do not exist outside Muse. This folder replaces them:
   filters), Conversations (working New Chat, search), Settings,
   Help/FAQ, Recent Chats, ⌘K search, and suggestion cards (Research a
   topic, Summarize a document, Analyze data, Create a learning plan).
-- **Design:** minimal abstract 3D, Amber Dark + green default, crisp at 4K,
+- **Design:** classic clean 3D AI landing (neural core, six orbiting agent nodes), Amber Dark + green default, crisp at 4K,
   responsive on desktop and phone. Contact "Open in email app" opens
   your device's mail app (`mailto:`).
 

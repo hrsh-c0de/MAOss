@@ -339,10 +339,10 @@ button:focus-visible, a:focus-visible {
   transform: translateZ(0);
 }
 
-/* Theme-aware hero artwork (v33): the aurora waves / torus / orbiting
-   spheres / orb are inline SVG painted from --accent / --accent-2 /
-   --data / --bg / --surface, so they recolour the moment a theme
-   re-points those tokens. The transition makes the colour change
+/* Theme-aware hero artwork (v34): the AI neural core, orbiting agent
+   nodes, spokes and data streams are inline SVG painted from --accent /
+   --accent-2 / --data / --bg / --surface, so they recolour the moment a
+   theme re-points those tokens. The transition makes the colour change
    visible as a smooth morph, not a jump. */
 .hero-art-3d {
   display: block;

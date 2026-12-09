@@ -1270,12 +1270,13 @@ function SiteBackdrop3D() {
 }
 
 // ---------------------------------------------------------------------------
-// Landing hero 3D artwork — THEME-AWARE vector scene (v33 redesign).
+// Landing hero 3D artwork — THEME-AWARE vector scene (v34 redesign).
 //
-// DIFFERENT scene from v32 (glass cube / diamond / rings): this is an
-// "aurora orbit" — flowing layered waves, a tilted torus with orbiting
-// spheres, and a luminous central orb, with a particle field. Minimal,
-// clean and abstract, meant to look stunning at 4K.
+// DIFFERENT scene from v32 (glass cube / diamond / rings) and v33
+// (aurora waves / torus / orb): this is a clean AI neural core — a
+// faceted glowing core with six orbiting agent nodes joined to it by
+// neural spokes, and two clean data streams flowing in. Minimal, clean
+// and abstract, meant to look stunning at 4K.
 // It is inline SVG drawn entirely from the active theme's CSS variables
 // (--bg, --surface, --surface-2, --accent, --accent-2, --data), which
 // Settings re-points live on <html>, so the waves, torus, orb and glow
@@ -1297,8 +1298,8 @@ function HeroArt3D({
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const bgId = `hero-bg-${uid}`;
   const glowId = `hero-glow-${uid}`;
-  const orbId = `hero-orb-${uid}`;
-  const waveId = `hero-wave-${uid}`;
+  const coreId = `hero-core-${uid}`;
+  const streamId = `hero-stream-${uid}`;
   return (
     <svg
       viewBox="0 0 960 640"
@@ -1314,76 +1315,87 @@ function HeroArt3D({
           <stop offset="55%" style={{ stopColor: "var(--surface)" }} />
           <stop offset="100%" style={{ stopColor: "var(--bg)" }} />
         </linearGradient>
-        <radialGradient id={glowId} cx="0.68" cy="0.38" r="0.55">
-          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.42 }} />
+        <radialGradient id={glowId} cx="0.5" cy="0.47" r="0.6">
+          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.38 }} />
           <stop offset="100%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0 }} />
         </radialGradient>
-        <radialGradient id={orbId} cx="0.38" cy="0.35" r="0.75">
+        <radialGradient id={coreId} cx="0.38" cy="0.32" r="0.8">
           <stop offset="0%" style={{ stopColor: "var(--accent-2)" }} />
           <stop offset="55%" style={{ stopColor: "var(--accent)" }} />
-          <stop offset="100%" style={{ stopColor: "var(--accent)", stopOpacity: 0.55 }} />
+          <stop offset="100%" style={{ stopColor: "var(--accent)", stopOpacity: 0.6 }} />
         </radialGradient>
-        <linearGradient id={waveId} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" style={{ stopColor: "var(--accent)" }} />
-          <stop offset="55%" style={{ stopColor: "var(--accent-2)" }} />
-          <stop offset="100%" style={{ stopColor: "var(--data)" }} />
+        <linearGradient id={streamId} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" style={{ stopColor: "var(--accent)", stopOpacity: 0.15 }} />
+          <stop offset="50%" style={{ stopColor: "var(--accent-2)" }} />
+          <stop offset="100%" style={{ stopColor: "var(--data)", stopOpacity: 0.15 }} />
         </linearGradient>
       </defs>
       <rect width="960" height="640" fill={`url(#${bgId})`} />
       <rect width="960" height="640" fill={`url(#${glowId})`} />
-      {/* Particle field */}
+      {/* Sparse particle field — a few dots only, the scene stays clean */}
       <g fill="var(--accent-2)">
-        <circle cx="90" cy="110" r="3.5" opacity="0.8" />
-        <circle cx="170" cy="70" r="2.5" opacity="0.55" />
-        <circle cx="260" cy="140" r="2" opacity="0.45" />
-        <circle cx="340" cy="80" r="3" opacity="0.65" />
-        <circle cx="470" cy="120" r="2" opacity="0.4" />
-        <circle cx="760" cy="90" r="3" opacity="0.6" />
-        <circle cx="880" cy="140" r="2.5" opacity="0.5" />
-        <circle cx="120" cy="300" r="2.5" opacity="0.5" />
-        <circle cx="210" cy="380" r="2" opacity="0.4" />
-        <circle cx="880" cy="430" r="3" opacity="0.55" />
-        <circle cx="760" cy="470" r="2" opacity="0.4" />
-        <circle cx="60" cy="470" r="2" opacity="0.35" />
+        <circle cx="120" cy="120" r="3" opacity="0.7" />
+        <circle cx="230" cy="80" r="2" opacity="0.45" />
+        <circle cx="840" cy="110" r="3" opacity="0.6" />
+        <circle cx="880" cy="480" r="2.5" opacity="0.5" />
+        <circle cx="90" cy="500" r="2" opacity="0.4" />
+        <circle cx="760" cy="560" r="2" opacity="0.4" />
       </g>
-      {/* Small abstract rings, top left */}
-      <g fill="none" stroke="var(--accent-2)" strokeWidth="2">
-        <circle cx="180" cy="180" r="36" opacity="0.7" />
-        <circle cx="245" cy="245" r="18" opacity="0.5" />
-      </g>
-      {/* Tilted torus with orbiting spheres */}
-      <g transform="rotate(-16 620 250)">
-        <ellipse cx="620" cy="250" rx="245" ry="82" fill="none" stroke="var(--accent-2)" strokeWidth="3" opacity="0.85" />
-        <ellipse cx="620" cy="250" rx="205" ry="64" fill="none" stroke="var(--accent)" strokeWidth="1.5" opacity="0.5" />
-        <ellipse cx="620" cy="250" rx="245" ry="82" fill="var(--accent)" fillOpacity="0.05" />
-      </g>
-      {/* Light beams from the orb down to the waves */}
-      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.35" fill="none">
-        <path d="M620 312 L520 470" />
-        <path d="M620 312 L700 470" />
-        <path d="M620 312 L620 460" />
-      </g>
-      {/* Luminous central orb */}
-      <circle cx="620" cy="250" r="62" fill={`url(#${orbId})`} />
-      <circle cx="620" cy="250" r="62" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
-      <circle cx="598" cy="228" r="14" fill="var(--accent-2)" opacity="0.55" />
-      {/* Orbiting spheres on the torus */}
-      <g>
-        <circle cx="838" cy="192" r="15" fill="var(--accent)" opacity="0.95" />
-        <circle cx="806" cy="338" r="10" fill="var(--accent-2)" opacity="0.9" />
-        <circle cx="418" cy="168" r="12" fill="var(--data)" opacity="0.95" />
-        <circle cx="436" cy="342" r="9" fill="var(--accent-2)" opacity="0.85" />
-        <circle cx="700" cy="118" r="8" fill="var(--accent-2)" opacity="0.8" />
-        <circle cx="556" cy="382" r="7" fill="var(--accent)" opacity="0.85" />
-      </g>
-      {/* Flowing layered aurora waves */}
+      {/* Clean data streams flowing into the core from both sides */}
       <g fill="none" strokeLinecap="round">
-        <path d="M-20 470 C 160 430, 300 510, 480 470 S 800 430, 980 480" stroke={`url(#${waveId})`} strokeWidth="3.5" opacity="0.95" />
-        <path d="M-20 512 C 180 472, 340 552, 520 512 S 820 472, 980 522" stroke="var(--accent)" strokeWidth="4.5" opacity="0.8" />
-        <path d="M-20 552 C 200 516, 360 588, 540 552 S 840 516, 980 562" stroke="var(--data)" strokeWidth="3" opacity="0.7" />
+        <path d="M-20 240 C 180 200, 300 260, 430 300" stroke={`url(#${streamId})`} strokeWidth="2.5" opacity="0.85" />
+        <path d="M980 400 C 800 440, 680 380, 530 300" stroke={`url(#${streamId})`} strokeWidth="2.5" opacity="0.85" />
+        <path d="M-20 420 C 200 460, 320 400, 440 320" stroke="var(--accent)" strokeWidth="1.5" opacity="0.4" />
+        <path d="M980 220 C 780 180, 660 240, 520 280" stroke="var(--data)" strokeWidth="1.5" opacity="0.4" />
       </g>
-      <path d="M-20 585 C 220 548, 420 618, 620 585 S 880 548, 980 592 L980 640 L-20 640 Z" fill="var(--accent)" fillOpacity="0.14" />
-      <path d="M-20 610 C 240 580, 440 632, 640 608 S 880 582, 980 612 L980 640 L-20 640 Z" fill="var(--accent-2)" fillOpacity="0.09" />
+      {/* Neural spokes: core to each of the six agent nodes */}
+      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.45" fill="none">
+        <path d="M480 300 L 770 240" />
+        <path d="M480 300 L 700 410" />
+        <path d="M480 300 L 560 430" />
+        <path d="M480 300 L 300 390" />
+        <path d="M480 300 L 210 260" />
+        <path d="M480 300 L 330 170" />
+      </g>
+      {/* Orbit rings around the core */}
+      <g fill="none" transform="rotate(-12 480 300)">
+        <ellipse cx="480" cy="300" rx="305" ry="112" stroke="var(--accent-2)" strokeWidth="2" opacity="0.7" />
+        <ellipse cx="480" cy="300" rx="240" ry="86" stroke="var(--accent)" strokeWidth="1.5" opacity="0.45" />
+        <ellipse cx="480" cy="300" rx="305" ry="112" fill="var(--accent)" fillOpacity="0.04" />
+      </g>
+      {/* The AI core: faceted neural core with a bright centre */}
+      <circle cx="480" cy="300" r="98" fill="var(--accent)" fillOpacity="0.07" />
+      <circle cx="480" cy="300" r="74" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.85" />
+      <polygon
+        points="538,300 509,350 451,350 422,300 451,250 509,250"
+        fill={`url(#${coreId})`}
+        stroke="var(--accent-2)"
+        strokeWidth="2"
+      />
+      <circle cx="480" cy="300" r="26" fill="var(--accent-2)" opacity="0.95" />
+      <circle cx="462" cy="282" r="7" fill="var(--accent-2)" opacity="0.7" />
+      {/* Six agent nodes on the orbit — Manager, Research, Data, Coding, Analysis, Validation */}
+      <g>
+        <circle cx="770" cy="240" r="17" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
+        <circle cx="770" cy="240" r="9" fill="var(--accent)" />
+        <circle cx="700" cy="410" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
+        <circle cx="700" cy="410" r="8" fill="var(--accent-2)" />
+        <circle cx="560" cy="430" r="14" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.8" />
+        <circle cx="560" cy="430" r="7" fill="var(--data)" />
+        <circle cx="300" cy="390" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
+        <circle cx="300" cy="390" r="8" fill="var(--accent)" />
+        <circle cx="210" cy="260" r="14" fill="none" stroke="var(--accent)" strokeWidth="2" opacity="0.8" />
+        <circle cx="210" cy="260" r="7" fill="var(--accent-2)" />
+        <circle cx="330" cy="170" r="15" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
+        <circle cx="330" cy="170" r="8" fill="var(--data)" />
+      </g>
+      {/* Small data dots riding the streams */}
+      <g fill="var(--accent-2)">
+        <circle cx="250" cy="232" r="4" opacity="0.9" />
+        <circle cx="710" cy="408" r="4" opacity="0.9" />
+        <circle cx="180" cy="438" r="3" opacity="0.7" />
+        <circle cx="790" cy="202" r="3" opacity="0.7" />
+      </g>
     </svg>
   );
 }
@@ -1726,18 +1738,25 @@ export function App() {
         let shade: ThemeKey = THEME_KEYS.includes(p.shade as ThemeKey)
           ? (p.shade as ThemeKey)
           : "amber";
-        // v33 one-time migration: a saved Ocean Bright theme was left
-        // behind by the earlier live theme tests, so Harsh kept landing
-        // on ocean blue instead of the Amber Dark + green default he
-        // asked for. Move those browsers to Amber Dark once; after this
-        // flag is set, picking Ocean Bright again in Settings sticks.
+        // v34 default reset — WHY the colour kept sticking: v33 only
+        // migrated browsers whose saved theme was Ocean Bright. Any
+        // other saved theme (Emerald Dark / green, Electric Blue, or
+        // any theme Harsh or a live test picked earlier) survived every
+        // deploy, because mao.settings in localStorage always wins over
+        // the :root palette and the "amber" fallback, which only apply
+        // when there is NO saved theme at all. So on v34's first load
+        // in a browser, force the saved theme back to Amber Dark +
+        // green once, whatever it was, and remember that with
+        // mao.themeDefaultV34. After that flag is set, picking any
+        // theme in Settings sticks — this reset runs exactly once.
         try {
-          if (shade === "ocean" && localStorage.getItem("mao.themeMigratedV33") !== "1") {
+          if (localStorage.getItem("mao.themeDefaultV34") !== "1") {
             shade = "amber";
-            localStorage.setItem("mao.themeMigratedV33", "1");
+            localStorage.setItem("mao.themeDefaultV34", "1");
           }
         } catch {
           // Storage unavailable — the default below still applies.
+          shade = "amber";
         }
         return {
           name: typeof p.name === "string" && p.name.trim() ? p.name : "My Workspace",
@@ -3533,99 +3552,34 @@ export function App() {
 
       <main className="relative mx-auto w-full max-w-6xl px-4 pb-14 pt-6 sm:px-6 sm:pt-8 min-[2000px]:max-w-[1500px] min-[3000px]:max-w-[1900px]">
         {view === "orchestra" && (
-        <header>
-          {/* ---- Minimal 3D hero deck: clean surface, the simple-shape
-               artwork in a tilted frame on the right and a small report
-               card floating in front of it in real perspective — the
-               "one task in, a finished report out" picture, in 3D.
-               The artwork is shown well under its native size so it
-               stays crisp at 4K; the shapes around it are vector. ---- */}
+        <header className="text-center">
+          {/* ---- v34 landing: classic, clean and abstract. No "One task
+               in. A finished report out." headline, no floating report
+               card, no clutter — just the name, one plain line, and a
+               full-width clean 3D AI hero. The task box below is the
+               working part of the page and is untouched. ---- */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span className="font-telemetry flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-semibold tracking-[0.22em]" style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.45)", color: "var(--accent-2)", background: "rgb(from var(--bg) r g b / 0.55)" }}>
+              <span className="node-running h-1.5 w-1.5 rounded-full" style={{ background: "var(--accent-2)" }} aria-hidden="true" />
+              MULTI-AGENT AI
+            </span>
+            <span className="font-telemetry rounded-full border border-[var(--border)] px-3 py-1 text-[10px] tracking-[0.22em] text-[var(--dim)]" style={{ background: "rgb(from var(--bg) r g b / 0.55)" }}>
+              6 AGENTS · 1 SHARED STATE
+            </span>
+          </div>
+          <h1 className="mt-5 text-5xl font-extrabold tracking-tight sm:text-6xl min-[2560px]:text-7xl">
+            Multi-Agent <span style={{ color: "var(--accent-2)" }}>Orchestra</span>
+          </h1>
+          <p className="mx-auto mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
+            Six AI agents working as one team — a Manager plans, Research, Data, Coding and Analysis build, and Validation checks every hand-off.
+          </p>
           <div
-            className="hud-frame stage relative overflow-hidden rounded-[22px] border border-[var(--border)] shadow-[var(--shadow-pop)]"
+            className="hud-frame stage relative mt-7 overflow-hidden rounded-[22px] border border-[var(--border)] shadow-[var(--shadow-pop)]"
             style={{ background: "linear-gradient(155deg, var(--surface-2), var(--surface) 55%, var(--bg))" }}
           >
-            <div className="bg-blueprint pointer-events-none absolute inset-0 opacity-35" aria-hidden="true" />
-            <span className="glow-blob glow-cyan -right-10 -top-16 h-64 w-64 opacity-50" aria-hidden="true" />
-            <span className="glow-blob glow-violet -left-14 bottom-[-60px] h-44 w-44 opacity-30" aria-hidden="true" />
-            <div className="relative grid items-center gap-7 px-5 py-7 sm:px-9 sm:py-10 lg:grid-cols-[minmax(0,1fr)_370px] min-[2560px]:grid-cols-[minmax(0,1fr)_460px]">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-telemetry flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-semibold tracking-[0.22em]" style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.45)", color: "var(--accent-2)", background: "rgb(from var(--bg) r g b / 0.55)" }}>
-                  <span className="node-running h-1.5 w-1.5 rounded-full" style={{ background: "var(--accent-2)" }} aria-hidden="true" />
-                  MULTI-AGENT CONTROL DECK
-                </span>
-                <span className="font-telemetry rounded-full border border-[var(--border)] px-3 py-1 text-[10px] tracking-[0.22em] text-[var(--dim)]" style={{ background: "rgb(from var(--bg) r g b / 0.55)" }}>
-                  6 AGENTS · 1 SHARED STATE · VALIDATION ON EVERY HAND-OFF
-                </span>
-              </div>
-              <h1 className="text-depth mt-5 max-w-2xl text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl min-[2560px]:text-6xl">
-                One task in.
-                <br />
-                <span style={{ color: "var(--accent-2)" }}>A finished report out.</span>
-              </h1>
-              <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-[var(--dim)]">
-                Give the orchestra one task. The <strong className="text-[var(--text)]">Manager</strong> breaks
-                it into subtasks, <strong className="text-[var(--text)]">Research, Data, Coding and Analysis</strong>{" "}
-                agents do their parts in sequence — each one building on the last one's accepted output —{" "}
-                <strong className="text-[var(--text)]">Validation</strong> checks the work, and you get one
-                combined output: a report with charts, code or a plan.
-              </p>
-              <div className="preserve-3d mt-6 flex flex-wrap gap-2" aria-label="The agent team">
-                {Object.entries(AGENT_META).map(([name, meta], i) => (
-                  <span
-                    key={name}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-semibold ${i % 3 === 0 ? "float-y" : i % 3 === 1 ? "float-y-2" : "float-y-3"}`}
-                    style={{
-                      borderColor: `rgb(from ${meta.color} r g b / 0.33)`,
-                      background: "rgb(from var(--bg) r g b / 0.72)",
-                      boxShadow: "var(--shadow-node)",
-                      backdropFilter: "blur(6px)",
-                    }}
-                  >
-                    <AbstractMark kind={meta.mark} size={16} color={meta.color} />
-                    {name}
-                    <span className="font-normal text-[var(--dim)]">· {meta.role}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Right: minimal 3D artwork + floating report card */}
-            <div className="preserve-3d relative mx-auto w-full max-w-[420px] lg:max-w-none" aria-hidden="true">
-              <div
-                className="hero-frame-3d relative overflow-hidden rounded-[18px] border shadow-[var(--shadow-pop)]"
-                style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.4)" }}
-              >
-                <HeroArt3D
-                  className="hero-img-crisp hero-art-3d block aspect-[3/2] w-full"
-                />
-                <span className="font-telemetry absolute left-3 top-3 rounded-full border px-2.5 py-1 text-[9px] font-semibold tracking-[0.22em]" style={{ borderColor: "rgb(from var(--accent-2) r g b / 0.45)", color: "var(--accent-2)", background: "rgb(from var(--bg) r g b / 0.6)" }}>
-                  ONE TASK IN
-                </span>
-              </div>
-              <div
-                className="hero-report-3d float-y absolute -bottom-5 -left-3 w-[190px] rounded-[14px] border border-[var(--border)] p-3.5 sm:-left-6"
-                style={{ background: "var(--surface)", boxShadow: "var(--shadow-pop)" }}
-              >
-                <p className="font-telemetry flex items-center gap-1.5 text-[9px] font-semibold tracking-[0.2em]" style={{ color: "var(--accent-2)" }}>
-                  <AbstractMark kind="seal" size={12} color="var(--pass)" /> REPORT OUT
-                </p>
-                <div className="mt-2.5 flex h-10 items-end gap-1.5">
-                  {[38, 62, 48, 84, 100].map((h, i) => (
-                    <span
-                      key={i}
-                      className="flex-1 rounded-t-[3px]"
-                      style={{ height: `${h}%`, background: i === 4 ? "var(--accent)" : "rgb(from var(--accent) r g b / 0.4)" }}
-                    />
-                  ))}
-                </div>
-                <div className="mt-2.5 space-y-1.5">
-                  <span className="block h-1.5 w-full rounded-full bg-[var(--surface-3)]" />
-                  <span className="block h-1.5 w-3/4 rounded-full bg-[var(--surface-3)]" />
-                </div>
-              </div>
-            </div>
-            </div>
+            <HeroArt3D
+              className="hero-img-crisp hero-art-3d block aspect-[16/10] w-full sm:aspect-[16/8]"
+            />
           </div>
         </header>
         )}
@@ -5426,7 +5380,7 @@ export function App() {
             </span>
           </div>
           <p className="text-[12px] leading-relaxed text-[var(--dim)]">
-            One task in, a finished report out. Runs, files and reports stay in your Muse
+            Runs, files and reports stay in your Muse
             workspace; your account is saved there too, so your login works on any visit.
           </p>
         </div>
