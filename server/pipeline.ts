@@ -664,6 +664,37 @@ export function planRun(args: {
     }
     const runAttachment: RunAttachment | null = att ? { name: att.name, kind: att.kind, text: attachmentText } : null;
 
+    // Persist a plan (model plan OR standard fallback) as real steps.
+    // BUG FIX 9 Dec 2026: the old catch path set `plan = defaultPlan(...)`
+    // in memory only and never saved it — no Manager step, no subtask
+    // steps, run stayed status 'planning' with 0/0 steps, and the UI
+    // correctly reported "run stopped before the Manager finished
+    // planning, so there are no steps to resume". A fallback plan that
+    // is never persisted is no fallback at all.
+    function persistPlan(planToSave: z.infer<typeof planSchema>) {
+      const managerStep = db
+        .query(
+          "INSERT INTO run_steps (run_id, seq, agent, objective, status, output_json, attempts, started_at, finished_at, duration_ms) VALUES (?, 0, 'Manager', 'Interpret the task and decompose it into subtasks.', 'passed', ?, 1, ?, ?, 0)",
+        )
+        .run(runId, JSON.stringify(planToSave), Date.now(), Date.now());
+      const managerStepId = Number(managerStep.lastInsertRowid);
+
+      let seq = 1;
+      for (const sub of planToSave.subtasks) {
+        const stepRow = db
+          .query("INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, ?, ?, 'queued')")
+          .run(runId, seq, sub.agent, sub.objective);
+        logMessage(runId, Number(stepRow.lastInsertRowid), "Manager", sub.agent, "assignment", `Assigned to ${sub.agent} Agent: ${sub.objective}`);
+        seq += 1;
+      }
+      db.query(
+        "INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, 'Validation', 'Check every accepted output against the task''s success criteria before the final report is combined.', 'queued')",
+      ).run(runId, seq);
+
+      db.query("UPDATE runs SET status='running', plan_json=? WHERE id=?").run(JSON.stringify(planToSave), runId);
+      logMessage(runId, managerStepId, "Manager", "Team", "result", `Plan ready: ${planToSave.subtasks.length} subtasks. ${planToSave.summary}`);
+    }
+
     let plan: z.infer<typeof planSchema>;
     try {
       plan = normalizePlan(await completeJson(
@@ -682,32 +713,12 @@ export function planRun(args: {
           .join("\n\n"),
         planSchema,
       ));
-
-      const managerStep = db
-        .query(
-          "INSERT INTO run_steps (run_id, seq, agent, objective, status, output_json, attempts, started_at, finished_at, duration_ms) VALUES (?, 0, 'Manager', 'Interpret the task and decompose it into subtasks.', 'passed', ?, 1, ?, ?, 0)",
-        )
-        .run(runId, JSON.stringify(plan), Date.now(), Date.now());
-      const managerStepId = Number(managerStep.lastInsertRowid);
-
-      let seq = 1;
-      for (const sub of plan.subtasks) {
-        const stepRow = db
-          .query("INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, ?, ?, 'queued')")
-          .run(runId, seq, sub.agent, sub.objective);
-        logMessage(runId, Number(stepRow.lastInsertRowid), "Manager", sub.agent, "assignment", `Assigned to ${sub.agent} Agent: ${sub.objective}`);
-        seq += 1;
-      }
-      db.query(
-        "INSERT INTO run_steps (run_id, seq, agent, objective, status) VALUES (?, ?, 'Validation', 'Check every accepted output against the task''s success criteria before the final report is combined.', 'queued')",
-      ).run(runId, seq);
-
-      db.query("UPDATE runs SET status='running', plan_json=? WHERE id=?").run(JSON.stringify(plan), runId);
-      logMessage(runId, managerStepId, "Manager", "Team", "result", `Plan ready: ${plan.subtasks.length} subtasks. ${plan.summary}`);
+      persistPlan(plan);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       logMessage(runId, null, "Manager", "System", "error", `Manager planning failed (${message}) — using the standard team plan instead.`);
       plan = defaultPlan(args.taskText, Boolean(args.datasetCsv || att?.kind === "csv"));
+      persistPlan(plan);
     }
     return { run: loadRunView(runId) };
   })();

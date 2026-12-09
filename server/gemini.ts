@@ -143,6 +143,110 @@ export async function completeJson<T>(
   return completeJsonWithImages(kind, prompt, schema, image ? [image] : undefined);
 }
 
+// --- Parse the model's JSON, tolerantly (plan kind only) -----------------
+// Live failure 9 Dec 2026 (gemini-3.6-flash, ~9s planning): the model
+// returned a plan missing `summary` (string) and `successCriteria`
+// (array), so strict schema.parse threw a Zod invalid_type error and
+// the run died at Manager planning with 0/0 steps. A missing field is
+// not a failed plan — fill defaults instead of failing.
+// Also handle: markdown fences, extra prose around the JSON, the plan
+// wrapped in { plan: {...} }, and alternative field names.
+export function extractJson(raw: string): unknown {
+  let s = raw.trim();
+  // Strip markdown fences (```json ... ``` or ``` ... ```), possibly
+  // with prose before/after them.
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) s = fence[1].trim();
+  try {
+    return JSON.parse(s);
+  } catch {
+    // Extra text around the JSON object: take first { ... last }.
+    const start = s.indexOf("{");
+    const end = s.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(s.slice(start, end + 1));
+    }
+    throw new Error(`Gemini returned text that was not valid JSON: ${s.slice(0, 200)}`);
+  }
+}
+
+function taskTextFromPrompt(p: string): string {
+  const m = p.match(/TASK:\s*([^\n]+)/);
+  return m ? m[1].trim() : "the task";
+}
+
+export function normalizePlanRaw(parsed: unknown, p: string): Record<string, unknown> {
+  let obj: Record<string, unknown> =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  // Plan wrapped in a single nested object: { plan: {...} } etc.
+  for (const key of ["plan", "result", "output", "data"]) {
+    const nested = obj[key];
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const n = nested as Record<string, unknown>;
+      if (n.subtasks || n.steps || n.tasks || n.summary) {
+        obj = n;
+        break;
+      }
+    }
+  }
+  const taskText = taskTextFromPrompt(p);
+  const pickStr = (...keys: string[]): string | undefined => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  const pickArr = (...keys: string[]): unknown[] | undefined => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (Array.isArray(v)) return v;
+      if (typeof v === "string" && v.trim()) return [v.trim()];
+    }
+    return undefined;
+  };
+  // summary: fall back to the task text / first step title.
+  const rawSteps = pickArr("subtasks", "steps", "tasks", "plan");
+  const firstStepTitle =
+    rawSteps && rawSteps.length > 0 && typeof rawSteps[0] === "object" && rawSteps[0] !== null
+      ? (rawSteps[0] as Record<string, unknown>).objective ??
+        (rawSteps[0] as Record<string, unknown>).description ??
+        (rawSteps[0] as Record<string, unknown>).title
+      : undefined;
+  const summary =
+    pickStr("summary", "overview", "description", "planSummary", "title") ??
+    (typeof firstStepTitle === "string" && firstStepTitle.trim()
+      ? firstStepTitle.trim()
+      : `Plan for: ${taskText}`);
+  // successCriteria: derive from steps, else a generic default.
+  let successCriteria = (pickArr("successCriteria", "success_criteria", "criteria", "goals", "success") ?? [])
+    .map((c) => (typeof c === "string" ? c.trim() : typeof c === "object" && c !== null ? String((c as Record<string, unknown>).criterion ?? (c as Record<string, unknown>).text ?? "") : ""))
+    .filter(Boolean)
+    .slice(0, 6);
+  if (successCriteria.length === 0) {
+    successCriteria = ["Complete all planned steps and deliver a final report"];
+  }
+  // subtasks: normalise alternative agent/objective key names.
+  const validAgents = ["Research", "Data", "Coding", "Analysis"] as const;
+  const subtasks = (rawSteps ?? [])
+    .map((s) => {
+      if (typeof s !== "object" || s === null) return null;
+      const o = s as Record<string, unknown>;
+      const agentRaw = String(o.agent ?? o.role ?? o.type ?? o.name ?? "");
+      const agent = validAgents.find((a) => new RegExp(`^${a}$`, "i").test(agentRaw)) ??
+        validAgents.find((a) => agentRaw.toLowerCase().includes(a.toLowerCase()));
+      const objective = [o.objective, o.description, o.task, o.title, o.text]
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .find(Boolean);
+      if (!agent || !objective) return null;
+      return { agent, objective };
+    })
+    .filter((s): s is { agent: (typeof validAgents)[number]; objective: string } => s !== null);
+  return { summary, subtasks, successCriteria };
+}
+
 export async function completeJsonWithImages<T>(
   kind: string,
   prompt: string,
@@ -172,6 +276,7 @@ export async function completeJsonWithImages<T>(
     return result.response.text();
   }
   let text: string;
+  let effectiveModel = GEMINI_MODEL;
   try {
     text = await generateWith(GEMINI_MODEL);
   } catch (err) {
@@ -190,6 +295,7 @@ export async function completeJsonWithImages<T>(
       );
       try {
         text = await generateWith(GEMINI_FALLBACK_MODEL);
+        effectiveModel = GEMINI_FALLBACK_MODEL;
       } catch (fallbackErr) {
         if (isOverloadedError(fallbackErr)) {
           console.warn(
@@ -197,6 +303,7 @@ export async function completeJsonWithImages<T>(
           );
           await sleep(10_000);
           text = await generateWith(GEMINI_FALLBACK_MODEL);
+          effectiveModel = GEMINI_FALLBACK_MODEL;
         } else {
           throw fallbackErr;
         }
@@ -205,12 +312,60 @@ export async function completeJsonWithImages<T>(
       throw err;
     }
   }
-  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new Error(`Gemini returned text that was not valid JSON: ${cleaned.slice(0, 200)}`);
+
+  // Parse + validate. For the plan kind, a validation failure gets ONE
+  // retry with a stricter prompt (see task: only after both attempts fail
+  // should the run stop with that error — the pipeline's defaultPlan
+  // fallback then takes over and is now actually persisted).
+  const strictPlanSuffix = `\n\nSTRICT OUTPUT RULES — READ CAREFULLY: Return ONLY valid JSON, no markdown fences, no explanation, no extra text before or after the JSON. The JSON must have exactly these fields: "summary" (string, required — one sentence describing the plan), "successCriteria" (array of strings, required — at least 1, at most 6), "subtasks" (array of 2-4 objects, each with "agent" exactly one of "Research", "Data", "Coding", "Analysis" and "objective" a string). Example shape: {"summary": "...", "successCriteria": ["..."], "subtasks": [{"agent": "Research", "objective": "..."}]}`;
+  return parseWithRetryStrict(text, prompt, true);
+
+  async function parseWithRetryStrict(rawText: string, currentPrompt: string, allowRetry: boolean): Promise<T> {
+    let parsed: unknown;
+    try {
+      parsed = extractJson(rawText);
+    } catch (err) {
+      if (kind === "plan" && allowRetry) {
+        console.warn(`[gemini] Plan response was not valid JSON; retrying once with stricter prompt.`);
+        return parseWithRetryStrict(await generateStrict(currentPrompt), currentPrompt, false);
+      }
+      throw err;
+    }
+    const candidate = kind === "plan" ? normalizePlanRaw(parsed, currentPrompt) : parsed;
+    try {
+      return schema.parse(candidate) as T;
+    } catch (err) {
+      if (kind === "plan" && allowRetry) {
+        console.warn(
+          `[gemini] Plan failed schema validation (${err instanceof Error ? err.message.slice(0, 300) : err}); retrying once with stricter prompt.`,
+        );
+        return parseWithRetryStrict(await generateStrict(currentPrompt), currentPrompt, false);
+      }
+      throw err;
+    }
   }
-  return schema.parse(parsed);
+
+  async function generateStrict(currentPrompt: string): Promise<string> {
+    const strictPrompt = currentPrompt + strictPlanSuffix;
+    const model = ai.getGenerativeModel({
+      model: effectiveModel,
+      generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+    });
+    try {
+      const result = await model.generateContent({ contents: [{ role: "user", parts: [{ text: strictPrompt }, ...(images ?? []).map((image) => ({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } }))] }] });
+      return result.response.text();
+    } catch (err) {
+      if (effectiveModel !== GEMINI_FALLBACK_MODEL && (isModelNotFoundError(err) || isOverloadedError(err))) {
+        console.warn(`[gemini] Plan strict retry: model ${effectiveModel} failed, falling back to ${GEMINI_FALLBACK_MODEL}.`);
+        effectiveModel = GEMINI_FALLBACK_MODEL;
+        const fb = ai.getGenerativeModel({
+          model: GEMINI_FALLBACK_MODEL,
+          generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+        });
+        const result = await fb.generateContent({ contents: [{ role: "user", parts: [{ text: strictPrompt }, ...(images ?? []).map((image) => ({ inlineData: { data: image.dataBase64, mimeType: image.mimeType } }))] }] });
+        return result.response.text();
+      }
+      throw err;
+    }
+  }
 }
