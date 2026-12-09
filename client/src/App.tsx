@@ -423,7 +423,7 @@ function statusLabel(status: string): string {
 // The theme key App currently has applied. Chart components read it to
 // get real color values for the active theme (see ChartCard); App updates
 // it on every render, before its children render.
-let activeThemeKey: ThemeKey = "green";
+let activeThemeKey: ThemeKey = "amber";
 
 // ---------------------------------------------------------------------------
 // Charts
@@ -435,10 +435,10 @@ function ChartCard({ chart, height = 210 }: { chart: ChartSpec; height?: number 
   // Recharts paints SVG attributes, which cannot read CSS variables, so
   // grid, ticks and tooltip use the active theme's real token values.
   const chartTokens = THEMES[activeThemeKey].tokens;
-  const chartGrid = chartTokens["--border"] ?? "#1c6b4a";
-  const chartTick = chartTokens["--dim"] ?? "#a7dcc0";
-  const chartBg = chartTokens["--surface"] ?? "#06231a";
-  const chartText = chartTokens["--text"] ?? "#ecfdf3";
+  const chartGrid = chartTokens["--border"] ?? "#7a5a1a";
+  const chartTick = chartTokens["--dim"] ?? "#e8cfa0";
+  const chartBg = chartTokens["--surface"] ?? "#1e1404";
+  const chartText = chartTokens["--text"] ?? "#fff7e6";
   const chartCursor = `${chartTokens["--accent"] ?? "#2fe07a"}14`;
   return (
     <div className="lift-3d rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] p-4 shadow-[var(--shadow-panel)]">
@@ -1270,19 +1270,20 @@ function SiteBackdrop3D() {
 }
 
 // ---------------------------------------------------------------------------
-// Landing hero 3D artwork — THEME-AWARE vector scene (v32 fix).
+// Landing hero 3D artwork — THEME-AWARE vector scene (v33 redesign).
 //
-// This replaces the old raster `hero-minimal-3d.webp`. That file was a
-// baked-in emerald/green render (dark green-black background, mint-green
-// glass cube, diamond and rings), so its pixels could never change when a
-// theme was applied — the rest of the page re-skinned, the hero stayed
-// Emerald Dark green on every theme. This scene is inline SVG drawn
-// entirely from the active theme's CSS variables (--bg, --surface,
-// --surface-2, --accent, --accent-2), which Settings re-points live on
-// <html>, so the cube, diamond, rings, glow and background all recolour
-// instantly with every one of the 8 themes, and stay crisp at 4K because
-// they are vectors, not a stretched photo. Gradient ids are per-instance
+// DIFFERENT scene from v32 (glass cube / diamond / rings): this is an
+// "aurora orbit" — flowing layered waves, a tilted torus with orbiting
+// spheres, and a luminous central orb, with a particle field. Minimal,
+// clean and abstract, meant to look stunning at 4K.
+// It is inline SVG drawn entirely from the active theme's CSS variables
+// (--bg, --surface, --surface-2, --accent, --accent-2, --data), which
+// Settings re-points live on <html>, so the waves, torus, orb and glow
+// all recolour instantly with every one of the 8 themes, and stay crisp
+// at 4K because they are vectors, not a stretched photo. No hex colour
+// literals anywhere in this component. Gradient ids are per-instance
 // (useId) because the artwork is used three times on one page.
+// Default view is Amber Dark with a green accent (THEMES.amber).
 // ---------------------------------------------------------------------------
 function HeroArt3D({
   className,
@@ -1296,9 +1297,11 @@ function HeroArt3D({
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const bgId = `hero-bg-${uid}`;
   const glowId = `hero-glow-${uid}`;
+  const orbId = `hero-orb-${uid}`;
+  const waveId = `hero-wave-${uid}`;
   return (
     <svg
-      viewBox="0 0 640 420"
+      viewBox="0 0 960 640"
       preserveAspectRatio="xMidYMid slice"
       className={className}
       style={style}
@@ -1311,53 +1314,76 @@ function HeroArt3D({
           <stop offset="55%" style={{ stopColor: "var(--surface)" }} />
           <stop offset="100%" style={{ stopColor: "var(--bg)" }} />
         </linearGradient>
-        <radialGradient id={glowId} cx="0.4" cy="0.55" r="0.55">
-          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.38 }} />
+        <radialGradient id={glowId} cx="0.68" cy="0.38" r="0.55">
+          <stop offset="0%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0.42 }} />
           <stop offset="100%" style={{ stopColor: "var(--accent-2)", stopOpacity: 0 }} />
         </radialGradient>
+        <radialGradient id={orbId} cx="0.38" cy="0.35" r="0.75">
+          <stop offset="0%" style={{ stopColor: "var(--accent-2)" }} />
+          <stop offset="55%" style={{ stopColor: "var(--accent)" }} />
+          <stop offset="100%" style={{ stopColor: "var(--accent)", stopOpacity: 0.55 }} />
+        </radialGradient>
+        <linearGradient id={waveId} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" style={{ stopColor: "var(--accent)" }} />
+          <stop offset="55%" style={{ stopColor: "var(--accent-2)" }} />
+          <stop offset="100%" style={{ stopColor: "var(--data)" }} />
+        </linearGradient>
       </defs>
-      <rect width="640" height="420" fill={`url(#${bgId})`} />
-      <rect width="640" height="420" fill={`url(#${glowId})`} />
-      {/* Connector lines + dots: cube -> rings -> diamond */}
-      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.55" fill="none">
-        <path d="M380 240 L420 252" />
-        <path d="M420 252 L510 165" />
-        <path d="M420 252 L500 318" />
-      </g>
+      <rect width="960" height="640" fill={`url(#${bgId})`} />
+      <rect width="960" height="640" fill={`url(#${glowId})`} />
+      {/* Particle field */}
       <g fill="var(--accent-2)">
-        <circle cx="400" cy="246" r="4" />
-        <circle cx="465" cy="208" r="3" opacity="0.7" />
-        <circle cx="460" cy="285" r="3" opacity="0.7" />
+        <circle cx="90" cy="110" r="3.5" opacity="0.8" />
+        <circle cx="170" cy="70" r="2.5" opacity="0.55" />
+        <circle cx="260" cy="140" r="2" opacity="0.45" />
+        <circle cx="340" cy="80" r="3" opacity="0.65" />
+        <circle cx="470" cy="120" r="2" opacity="0.4" />
+        <circle cx="760" cy="90" r="3" opacity="0.6" />
+        <circle cx="880" cy="140" r="2.5" opacity="0.5" />
+        <circle cx="120" cy="300" r="2.5" opacity="0.5" />
+        <circle cx="210" cy="380" r="2" opacity="0.4" />
+        <circle cx="880" cy="430" r="3" opacity="0.55" />
+        <circle cx="760" cy="470" r="2" opacity="0.4" />
+        <circle cx="60" cy="470" r="2" opacity="0.35" />
       </g>
-      {/* Glass cube */}
-      <g stroke="var(--accent-2)" strokeWidth="2" strokeLinejoin="round">
-        <polygon points="250,120 380,180 250,240 120,180" fill="var(--accent-2)" fillOpacity="0.22" />
-        <polygon points="120,180 250,240 250,360 120,300" fill="var(--accent)" fillOpacity="0.12" />
-        <polygon points="380,180 250,240 250,360 380,300" fill="var(--accent)" fillOpacity="0.28" />
+      {/* Small abstract rings, top left */}
+      <g fill="none" stroke="var(--accent-2)" strokeWidth="2">
+        <circle cx="180" cy="180" r="36" opacity="0.7" />
+        <circle cx="245" cy="245" r="18" opacity="0.5" />
       </g>
-      <path d="M250 240 L250 360" stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.6" />
-      <g fill="var(--accent-2)">
-        <circle cx="300" cy="282" r="6" opacity="0.85" />
-        <circle cx="330" cy="262" r="4" opacity="0.6" />
+      {/* Tilted torus with orbiting spheres */}
+      <g transform="rotate(-16 620 250)">
+        <ellipse cx="620" cy="250" rx="245" ry="82" fill="none" stroke="var(--accent-2)" strokeWidth="3" opacity="0.85" />
+        <ellipse cx="620" cy="250" rx="205" ry="64" fill="none" stroke="var(--accent)" strokeWidth="1.5" opacity="0.5" />
+        <ellipse cx="620" cy="250" rx="245" ry="82" fill="var(--accent)" fillOpacity="0.05" />
       </g>
-      {/* Diamond */}
-      <g stroke="var(--accent-2)" strokeWidth="2" strokeLinejoin="round">
-        <polygon points="510,50 565,105 510,165 455,105" fill="var(--accent)" fillOpacity="0.3" />
+      {/* Light beams from the orb down to the waves */}
+      <g stroke="var(--accent-2)" strokeWidth="1.5" opacity="0.35" fill="none">
+        <path d="M620 312 L520 470" />
+        <path d="M620 312 L700 470" />
+        <path d="M620 312 L620 460" />
       </g>
-      <g stroke="var(--accent-2)" strokeWidth="1" opacity="0.7">
-        <path d="M510 50 L510 165" />
-        <path d="M455 105 L565 105" />
-        <path d="M510 50 L455 105" />
-        <path d="M510 50 L565 105" />
+      {/* Luminous central orb */}
+      <circle cx="620" cy="250" r="62" fill={`url(#${orbId})`} />
+      <circle cx="620" cy="250" r="62" fill="none" stroke="var(--accent-2)" strokeWidth="2" opacity="0.8" />
+      <circle cx="598" cy="228" r="14" fill="var(--accent-2)" opacity="0.55" />
+      {/* Orbiting spheres on the torus */}
+      <g>
+        <circle cx="838" cy="192" r="15" fill="var(--accent)" opacity="0.95" />
+        <circle cx="806" cy="338" r="10" fill="var(--accent-2)" opacity="0.9" />
+        <circle cx="418" cy="168" r="12" fill="var(--data)" opacity="0.95" />
+        <circle cx="436" cy="342" r="9" fill="var(--accent-2)" opacity="0.85" />
+        <circle cx="700" cy="118" r="8" fill="var(--accent-2)" opacity="0.8" />
+        <circle cx="556" cy="382" r="7" fill="var(--accent)" opacity="0.85" />
       </g>
-      <polygon points="510,50 565,105 510,105 455,105" fill="var(--accent-2)" fillOpacity="0.35" />
-      {/* Rings */}
-      <g fill="none" stroke="var(--accent-2)" strokeWidth="2.5">
-        <ellipse cx="420" cy="252" rx="62" ry="18" />
-        <ellipse cx="500" cy="320" rx="78" ry="22" />
+      {/* Flowing layered aurora waves */}
+      <g fill="none" strokeLinecap="round">
+        <path d="M-20 470 C 160 430, 300 510, 480 470 S 800 430, 980 480" stroke={`url(#${waveId})`} strokeWidth="3.5" opacity="0.95" />
+        <path d="M-20 512 C 180 472, 340 552, 520 512 S 820 472, 980 522" stroke="var(--accent)" strokeWidth="4.5" opacity="0.8" />
+        <path d="M-20 552 C 200 516, 360 588, 540 552 S 840 516, 980 562" stroke="var(--data)" strokeWidth="3" opacity="0.7" />
       </g>
-      <ellipse cx="420" cy="252" rx="62" ry="18" fill="var(--accent)" fillOpacity="0.08" />
-      <ellipse cx="500" cy="320" rx="78" ry="22" fill="var(--accent)" fillOpacity="0.08" />
+      <path d="M-20 585 C 220 548, 420 618, 620 585 S 880 548, 980 592 L980 640 L-20 640 Z" fill="var(--accent)" fillOpacity="0.14" />
+      <path d="M-20 610 C 240 580, 440 632, 640 608 S 880 582, 980 612 L980 640 L-20 640 Z" fill="var(--accent-2)" fillOpacity="0.09" />
     </svg>
   );
 }
@@ -1382,25 +1408,25 @@ type View =
 
 type ThemeKey = "amber" | "matte" | "ocean" | "steel" | "pink" | "purple" | "green" | "navy";
 
-const THEME_KEYS: ThemeKey[] = ["green", "amber", "matte", "ocean", "steel", "pink", "purple", "navy"];
+const THEME_KEYS: ThemeKey[] = ["amber", "green", "matte", "ocean", "steel", "pink", "purple", "navy"];
 
 // Every theme re-points the WHOLE token set — page background, surfaces,
 // borders, text, accents, the page washes behind everything and the glow
 // orbs — so picking one in Settings re-skins the entire app, not just the
 // accent color. The green and navy themes are dark themes with deep dark
 // backgrounds; pink and purple are dark too, in their own hues.
-// Emerald Dark is the site default: it is the base palette in theme.css
-// (:root) and the fallback when a visitor has no saved theme, so everyone
-// opening the site lands on it.
+// Amber Dark with a green accent is the site default: it is the base
+// palette in theme.css (:root) and the fallback when a visitor has no
+// saved theme, so everyone opening the site lands on amber + green.
 const THEMES: Record<ThemeKey, { label: string; tokens: Record<string, string> }> = {
   amber: {
     label: "Amber Dark",
     tokens: {
       "--bg": "#120b02", "--surface": "#1e1404", "--surface-2": "#2a1c07", "--surface-3": "#3d280a",
       "--text": "#fff7e6", "--dim": "#e8cfa0", "--border": "#7a5a1a",
-      "--accent": "#f59e0b", "--accent-2": "#fcd34d", "--accent-ink": "#1a0f00", "--on-accent": "#1a0f00", "--data": "#fbbf24",
+      "--accent": "#2fe07a", "--accent-2": "#7dffc4", "--accent-ink": "#02150a", "--on-accent": "#02150a", "--data": "#6fe3a5",
       "--wash-1": "rgba(245,158,11,0.38)", "--wash-2": "rgba(251,191,36,0.18)", "--wash-3": "rgba(180,83,9,0.22)", "--wash-4": "rgba(217,119,6,0.26)",
-      "--glow-1a": "rgba(252,211,77,0.85)", "--glow-1b": "rgba(245,158,11,0.28)", "--glow-2a": "rgba(245,158,11,0.9)", "--glow-2b": "rgba(180,83,9,0.32)", "--glow-3a": "rgba(251,191,36,0.6)", "--glow-3b": "rgba(245,158,11,0.2)",
+      "--glow-1a": "rgba(125,255,196,0.8)", "--glow-1b": "rgba(47,224,122,0.25)", "--glow-2a": "rgba(30,200,110,0.9)", "--glow-2b": "rgba(0,120,70,0.3)", "--glow-3a": "rgba(90,240,160,0.55)", "--glow-3b": "rgba(47,224,122,0.2)",
     },
   },
   matte: {
@@ -1697,9 +1723,25 @@ export function App() {
       const raw = localStorage.getItem("mao.settings");
       if (raw) {
         const p = JSON.parse(raw) as Partial<WorkspaceSettings>;
+        let shade: ThemeKey = THEME_KEYS.includes(p.shade as ThemeKey)
+          ? (p.shade as ThemeKey)
+          : "amber";
+        // v33 one-time migration: a saved Ocean Bright theme was left
+        // behind by the earlier live theme tests, so Harsh kept landing
+        // on ocean blue instead of the Amber Dark + green default he
+        // asked for. Move those browsers to Amber Dark once; after this
+        // flag is set, picking Ocean Bright again in Settings sticks.
+        try {
+          if (shade === "ocean" && localStorage.getItem("mao.themeMigratedV33") !== "1") {
+            shade = "amber";
+            localStorage.setItem("mao.themeMigratedV33", "1");
+          }
+        } catch {
+          // Storage unavailable — the default below still applies.
+        }
         return {
           name: typeof p.name === "string" && p.name.trim() ? p.name : "My Workspace",
-          shade: THEME_KEYS.includes(p.shade as ThemeKey) ? (p.shade as ThemeKey) : "green",
+          shade,
           reduceMotion: p.reduceMotion === true,
           notifyTaskUpdates: p.notifyTaskUpdates !== false,
           notifyProductUpdates: p.notifyProductUpdates !== false,
@@ -1712,7 +1754,7 @@ export function App() {
     }
     return {
       name: "My Workspace",
-      shade: "green",
+      shade: "amber",
       reduceMotion: false,
       notifyTaskUpdates: true,
       notifyProductUpdates: true,
@@ -4941,7 +4983,7 @@ export function App() {
               })}
             </div>
             <p className="mt-2 text-[13px] text-[var(--dim)]">
-              Emerald Dark is the site default everyone starts on. Any theme applies to the whole app at once — background, panels, buttons, charts and glows — and your choice is saved on this device.
+              Amber Dark with a green accent is the site default everyone starts on. Any theme applies to the whole app at once — background, panels, buttons, charts and glows — and your choice is saved on this device.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 text-sm">
